@@ -74,12 +74,17 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
       <p>أنشأنا حسابك. بعد أن تحدّد الإدارة صفتك (معلم أو ولي) يظهر لك فضاؤك هنا.</p>
     </div>
     <div class="card" id="teacher" hidden>
-      <h2>فضاء المعلمين</h2>
-      <p>هذا الفضاء قيد الإنشاء: الغياب والملاحظات والنتائج.</p>
+      <h2>فضاء المعلم: تسجيل الغياب</h2>
+      <p class="err" id="tcMsg"></p>
+      <label>القسم<select id="tcClass"></select></label>
+      <label>التاريخ<input id="tcDate" type="date"></label>
+      <p id="tcCount"></p>
+      <div id="tcList"></div>
     </div>
     <div class="card" id="parent" hidden>
-      <h2>فضاء الأولياء</h2>
-      <p>هذا الفضاء قيد الإنشاء: ملف الابن والحضور والإعلانات.</p>
+      <h2>فضاء الأولياء: غياب أبنائك</h2>
+      <p class="err" id="pMsg"></p>
+      <div id="pList"></div>
     </div>
 
     <div id="admin" hidden>
@@ -87,6 +92,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
         <button data-tab="tabStudents" class="on">التلاميذ</button>
         <button data-tab="tabClasses">الأقسام</button>
         <button data-tab="tabTeachers">المعلمون</button>
+        <button data-tab="tabAbsence">الغياب</button>
         <button data-tab="tabUsers">الحسابات</button>
       </div>
       <p class="err" id="adminErr"></p>
@@ -109,6 +115,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
           <label>القسم<select id="fClass"></select></label>
           <label>تاريخ الميلاد<input id="fBirth" type="date"></label>
           <label>رقم التسجيل<input id="fReg" autocomplete="off"></label>
+          <label>بريد الولي (حساب جوجل)<input id="fParent" type="email" dir="ltr" autocomplete="off" placeholder="parent@gmail.com"></label>
           <p class="err" id="formErr"></p>
           <div class="formbtns">
             <button class="main" id="btnSave">حفظ التلميذ</button>
@@ -167,6 +174,18 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
         </div>
       </div>
 
+      <div id="tabAbsence" hidden>
+        <div class="card">
+          <h2>الغياب</h2>
+          <div class="bar">
+            <input id="abDate" type="date">
+            <select id="abClass"></select>
+          </div>
+          <p id="abCount"></p>
+          <div id="abList"></div>
+        </div>
+      </div>
+
       <div id="tabUsers" hidden>
         <div class="card">
           <h2>فضاء الإدارة: الحسابات</h2>
@@ -181,7 +200,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp,query,where} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBJvCc4cj3hEbQx4h40Yfu39AZAApkyf4Y",
@@ -198,6 +217,9 @@ const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestor
 const $ = id => document.getElementById(id);
 const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
 let stops = [], classes = [], students = [], teachers = [], editingId = null, editingTeacherId = null;
+let live = {}, absences = [], myClasses = [], tcStudents = [], tcAbs = [];
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+function listen(key, q, cb){ if (live[key]) live[key](); live[key] = onSnapshot(q, cb, rulesErr); }
 
 /* ---------- الدخول ---------- */
 $("btnLogin").onclick = async () => {
@@ -207,7 +229,7 @@ $("btnLogin").onclick = async () => {
 };
 $("btnOut").onclick = () => signOut(auth);
 
-function stopAll(){ stops.forEach(f => f()); stops = []; classes = []; students = []; teachers = []; }
+function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; tcStudents = []; tcAbs = []; }
 
 onAuthStateChanged(auth, async user => {
   stopAll();
@@ -228,6 +250,8 @@ onAuthStateChanged(auth, async user => {
     $("who").appendChild(small);
     ["pending","teacher","parent","admin"].forEach(r => $(r).hidden = r !== role);
     if (role === "admin") startAdmin(user.uid);
+    else if (role === "teacher") startTeacher(user);
+    else if (role === "parent") startParent(user);
     show("app");
   } catch (e) {
     $("err").textContent = "حدث خطأ في قراءة حسابك. تحقق من قواعد Firestore.";
@@ -241,6 +265,7 @@ const rulesErr = () => { $("adminErr").textContent = "تعذّرت قراءة ا
 
 function startAdmin(myUid){
   listUsers(myUid);
+  $("abDate").value = today(); watchAbsence();
   stops.push(onSnapshot(collection(db, "classes"), snap => {
     classes = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
     renderClasses(); fillClassSelects(); renderStudents(); renderTeachers();
@@ -258,7 +283,7 @@ function startAdmin(myUid){
 /* التبويبات */
 $("tabs").onclick = e => {
   const t = e.target.dataset.tab; if (!t) return;
-  ["tabStudents","tabClasses","tabTeachers","tabUsers"].forEach(id => $(id).hidden = id !== t);
+  ["tabStudents","tabClasses","tabTeachers","tabAbsence","tabUsers"].forEach(id => $(id).hidden = id !== t);
   [...$("tabs").children].forEach(b => b.classList.toggle("on", b.dataset.tab === t));
 };
 
@@ -272,6 +297,10 @@ function fillClassSelects(){
   flt.add(new Option("كل الأقسام", ""));
   classes.forEach(c => { flt.add(new Option(c.name, c.id)); sel.add(new Option(c.name, c.id)); });
   flt.value = classes.some(c => c.id === keepF) ? keepF : "";
+  const ab = $("abClass"), keepA = ab.value; ab.textContent = ""; ab.add(new Option("كل الأقسام", ""));
+  classes.forEach(c => ab.add(new Option(c.name, c.id)));
+  ab.value = classes.some(c => c.id === keepA) ? keepA : "";
+  renderAbsence();
   if (classes.some(c => c.id === keepC)) sel.value = keepC;
 }
 
@@ -332,7 +361,7 @@ function renderStudents(){
     const info = document.createElement("div");
     const b = document.createElement("b"); b.textContent = s.name;
     const sm = document.createElement("small");
-    sm.textContent = [className(s.classId), s.gender, s.birth, s.regNo && ("رقم " + s.regNo)].filter(Boolean).join(" | ");
+    sm.textContent = [className(s.classId), s.gender, s.birth, s.regNo && ("رقم " + s.regNo), s.parentEmail && ("ولي: " + s.parentEmail)].filter(Boolean).join(" | ");
     info.append(b, sm);
     const act = document.createElement("div"); act.className = "actions";
     const ed = document.createElement("button"); ed.className = "small"; ed.textContent = "تعديل";
@@ -357,6 +386,7 @@ function openForm(s){
   $("fClass").value = s && classes.some(c => c.id === s.classId) ? s.classId : classes[0].id;
   $("fBirth").value = s ? (s.birth || "") : "";
   $("fReg").value = s ? (s.regNo || "") : "";
+  $("fParent").value = s ? (s.parentEmail || "") : "";
   $("formErr").textContent = "";
   $("studentForm").hidden = false;
   $("studentForm").scrollIntoView({behavior:"smooth", block:"start"});
@@ -369,7 +399,9 @@ $("btnCancel").onclick = closeForm;
 $("btnSave").onclick = async () => {
   const name = $("fName").value.trim();
   if (!name) { $("formErr").textContent = "اكتب اسم التلميذ ولقبه."; return; }
-  const data = {name, gender:$("fGender").value, classId:$("fClass").value, birth:$("fBirth").value, regNo:$("fReg").value.trim()};
+  const parentEmail = $("fParent").value.trim().toLowerCase();
+  if (parentEmail && !/^\S+@\S+\.\S+$/.test(parentEmail)) { $("formErr").textContent = "بريد الولي غير صحيح."; return; }
+  const data = {name, gender:$("fGender").value, classId:$("fClass").value, birth:$("fBirth").value, regNo:$("fReg").value.trim(), parentEmail};
   try {
     if (editingId) await updateDoc(doc(db, "students", editingId), data);
     else await addDoc(collection(db, "students"), {...data, createdAt: serverTimestamp()});
@@ -465,6 +497,102 @@ $("btnTSave").onclick = async () => {
     $("adminErr").textContent = ""; closeTeacherForm();
   } catch { $("tFormErr").textContent = "تعذّر الحفظ. تأكد من قواعد Firestore (مجموعة teachers) ثم أعد المحاولة."; }
 };
+
+/* الغياب: الإدارة */
+function watchAbsence(){
+  const d = $("abDate").value; if (!d) return;
+  listen("abs", query(collection(db, "attendance"), where("date", "==", d)), snap => {
+    absences = snap.docs.map(x => ({id:x.id, ...x.data()})).sort((a, b) => (a.studentName || "").localeCompare(b.studentName || "", "ar"));
+    renderAbsence();
+  });
+}
+function renderAbsence(){
+  const cf = $("abClass").value, list = absences.filter(a => !cf || a.classId === cf);
+  $("abCount").textContent = list.length + " غائب في هذا اليوم";
+  const box = $("abList"); box.textContent = "";
+  if (!list.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا غياب مسجّل."; box.appendChild(p); return; }
+  list.forEach(a => {
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = a.studentName;
+    const sm = document.createElement("small"); sm.textContent = className(a.classId);
+    info.append(b, sm);
+    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "إلغاء الغياب";
+    del.onclick = async () => { try { await deleteDoc(doc(db, "attendance", a.id)); } catch { $("adminErr").textContent = "تعذّر الإلغاء."; } };
+    row.append(info, del); box.appendChild(row);
+  });
+}
+$("abDate").onchange = watchAbsence;
+$("abClass").onchange = renderAbsence;
+
+/* فضاء المعلم */
+function startTeacher(user){
+  $("tcDate").value = today();
+  listen("tT", query(collection(db, "teachers"), where("email", "==", (user.email || "").toLowerCase())), tsnap => {
+    const t = tsnap.docs[0];
+    if (!t) { $("tcMsg").textContent = "لم تسجّل الإدارة بريدك كمعلم بعد."; return; }
+    const ids = t.data().classIds || [];
+    listen("tC", collection(db, "classes"), csnap => {
+      myClasses = csnap.docs.map(d => ({id:d.id, ...d.data()})).filter(c => ids.includes(c.id)).sort(byName);
+      const sel = $("tcClass"), keep = sel.value; sel.textContent = "";
+      myClasses.forEach(c => sel.add(new Option(c.name, c.id)));
+      if (myClasses.some(c => c.id === keep)) sel.value = keep;
+      $("tcMsg").textContent = myClasses.length ? "" : "لم تُسند إليك أقسام بعد.";
+      watchTeacher();
+    });
+  });
+}
+function watchTeacher(){
+  const cid = $("tcClass").value, d = $("tcDate").value;
+  if (!cid || !d) { tcStudents = []; renderTeacher(); return; }
+  listen("tS", query(collection(db, "students"), where("classId", "==", cid)), snap => {
+    tcStudents = snap.docs.map(x => ({id:x.id, ...x.data()})).sort(byName); renderTeacher();
+  });
+  listen("tA", query(collection(db, "attendance"), where("date", "==", d)), snap => {
+    tcAbs = snap.docs.map(x => x.data()); renderTeacher();
+  });
+}
+function renderTeacher(){
+  const d = $("tcDate").value, box = $("tcList"); box.textContent = "";
+  const n = tcStudents.filter(s => tcAbs.some(a => a.studentId === s.id)).length;
+  $("tcCount").textContent = tcStudents.length ? (n + " غائب من " + tcStudents.length) : "";
+  if (!tcStudents.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا يوجد تلاميذ في هذا القسم بعد."; box.appendChild(p); return; }
+  tcStudents.forEach(s => {
+    const abs = tcAbs.some(a => a.studentId === s.id);
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = s.name;
+    info.append(b);
+    const btn = document.createElement("button"); btn.className = abs ? "small danger" : "small"; btn.textContent = abs ? "غائب ✓" : "حاضر";
+    btn.onclick = async () => {
+      const id = d + "_" + s.id;
+      try {
+        if (abs) await deleteDoc(doc(db, "attendance", id));
+        else await setDoc(doc(db, "attendance", id), {date:d, studentId:s.id, studentName:s.name, classId:s.classId, parentEmail:s.parentEmail || "", createdAt:serverTimestamp()});
+        $("tcMsg").textContent = "";
+      } catch { $("tcMsg").textContent = "تعذّر الحفظ. تأكد من الاتصال وقواعد Firestore."; }
+    };
+    row.append(info, btn); box.appendChild(row);
+  });
+}
+$("tcClass").onchange = watchTeacher;
+$("tcDate").onchange = watchTeacher;
+
+/* فضاء الولي */
+function startParent(user){
+  listen("pA", query(collection(db, "attendance"), where("parentEmail", "==", (user.email || "").toLowerCase())), snap => {
+    const list = snap.docs.map(x => x.data()).sort((a, b) => b.date.localeCompare(a.date));
+    const box = $("pList"); box.textContent = "";
+    if (!list.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا غياب مسجّل لأبنائك."; box.appendChild(p); return; }
+    list.forEach(a => {
+      const row = document.createElement("div"); row.className = "row";
+      const info = document.createElement("div");
+      const b = document.createElement("b"); b.textContent = a.studentName;
+      const sm = document.createElement("small"); sm.textContent = "غائب يوم " + a.date;
+      info.append(b, sm); row.append(info); box.appendChild(row);
+    });
+  });
+}
 
 /* الحسابات */
 function listUsers(myUid) {
