@@ -75,4 +75,304 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
       <p>هذا الفضاء قيد الإنشاء: الغياب والملاحظات والنتائج.</p>
     </div>
     <div class="card" id="parent" hidden>
-      <h2>فضاء الأولياء</
+      <h2>فضاء الأولياء</h2>
+      <p>هذا الفضاء قيد الإنشاء: ملف الابن والحضور والإعلانات.</p>
+    </div>
+
+    <div id="admin" hidden>
+      <div class="tabs" id="tabs">
+        <button data-tab="tabStudents" class="on">التلاميذ</button>
+        <button data-tab="tabClasses">الأقسام</button>
+        <button data-tab="tabUsers">الحسابات</button>
+      </div>
+      <p class="err" id="adminErr"></p>
+
+      <div id="tabStudents">
+        <div class="card">
+          <div class="stats">
+            <div class="stat"><b id="stAll">0</b><span>كل التلاميذ</span></div>
+            <div class="stat"><b id="stMale">0</b><span>الذكور</span></div>
+            <div class="stat"><b id="stFemale">0</b><span>الإناث</span></div>
+          </div>
+        </div>
+
+        <div class="card" id="studentForm" hidden>
+          <h2 id="formTitle">إضافة تلميذ</h2>
+          <label>الاسم واللقب<input id="fName" autocomplete="off"></label>
+          <label>الجنس
+            <select id="fGender"><option value="ذكر">ذكر</option><option value="أنثى">أنثى</option></select>
+          </label>
+          <label>القسم<select id="fClass"></select></label>
+          <label>تاريخ الميلاد<input id="fBirth" type="date"></label>
+          <label>رقم التسجيل<input id="fReg" autocomplete="off"></label>
+          <p class="err" id="formErr"></p>
+          <div class="formbtns">
+            <button class="main" id="btnSave">حفظ التلميذ</button>
+            <button id="btnCancel">إلغاء</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="formbtns" style="margin-top:0">
+            <button class="main" id="btnAdd">إضافة تلميذ</button>
+            <button id="btnCsv">تصدير CSV</button>
+          </div>
+          <div class="bar">
+            <input id="q" type="search" placeholder="ابحث بالاسم أو رقم التسجيل">
+            <select id="fltClass"></select>
+          </div>
+          <div id="studentList"></div>
+        </div>
+      </div>
+
+      <div id="tabClasses" hidden>
+        <div class="card">
+          <h2>الأقسام</h2>
+          <label>اسم القسم الجديد
+            <input id="newClass" placeholder="مثال: السنة الأولى أ" autocomplete="off">
+          </label>
+          <div class="formbtns"><button class="main" id="btnAddClass">إضافة قسم</button></div>
+          <div id="classList" style="margin-top:12px"></div>
+        </div>
+      </div>
+
+      <div id="tabUsers" hidden>
+        <div class="card">
+          <h2>فضاء الإدارة: الحسابات</h2>
+          <p>حدّد صفة كل مستخدم. المستخدم الجديد يبدأ بصفة «قيد المراجعة».</p>
+          <div id="users"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBJvCc4cj3hEbQx4h40Yfu39AZAApkyf4Y",
+  authDomain: "madrasti-aicha-64db2.firebaseapp.com",
+  projectId: "madrasti-aicha-64db2",
+  storageBucket: "madrasti-aicha-64db2.firebasestorage.app",
+  messagingSenderId: "720639275986",
+  appId: "1:720639275986:web:5fcb970f50929418824e0b"
+};
+const OWNER = "sontac365roz@gmail.com";
+const ROLES = {pending:"قيد المراجعة",teacher:"معلم",parent:"ولي",admin:"إدارة"};
+
+const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
+let stops = [], classes = [], students = [], editingId = null;
+
+/* ---------- الدخول ---------- */
+$("btnLogin").onclick = async () => {
+  $("err").textContent = "";
+  try { await signInWithPopup(auth, new GoogleAuthProvider()); }
+  catch (e) { $("err").textContent = "تعذّر الدخول. تأكد من الاتصال وأن النافذة المنبثقة غير محظورة، ثم أعد المحاولة."; }
+};
+$("btnOut").onclick = () => signOut(auth);
+
+function stopAll(){ stops.forEach(f => f()); stops = []; classes = []; students = []; }
+
+onAuthStateChanged(auth, async user => {
+  stopAll();
+  if (!user) return show("login");
+  show("loading");
+  try {
+    const ref = doc(db, "users", user.uid);
+    let snap = await getDoc(ref);
+    if (!snap.exists()) {
+      const role = user.email === OWNER ? "admin" : "pending";
+      await setDoc(ref, {name:user.displayName||"", email:user.email, role, createdAt:serverTimestamp()});
+      snap = await getDoc(ref);
+    }
+    const role = snap.data().role;
+    $("who").textContent = user.displayName || user.email;
+    const small = document.createElement("small");
+    small.textContent = ROLES[role] || role;
+    $("who").appendChild(small);
+    ["pending","teacher","parent","admin"].forEach(r => $(r).hidden = r !== role);
+    if (role === "admin") startAdmin(user.uid);
+    show("app");
+  } catch (e) {
+    $("err").textContent = "حدث خطأ في قراءة حسابك. تحقق من قواعد Firestore.";
+    show("login"); signOut(auth);
+  }
+});
+
+/* ---------- الإدارة ---------- */
+const byName = (a, b) => (a.name || "").localeCompare(b.name || "", "ar");
+const rulesErr = () => { $("adminErr").textContent = "تعذّرت قراءة البيانات. أضف قواعد students وclasses في Firestore ثم أعد تحميل الصفحة."; };
+
+function startAdmin(myUid){
+  listUsers(myUid);
+  stops.push(onSnapshot(collection(db, "classes"), snap => {
+    classes = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
+    renderClasses(); fillClassSelects(); renderStudents();
+  }, rulesErr));
+  stops.push(onSnapshot(collection(db, "students"), snap => {
+    students = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
+    renderStudents(); renderClasses();
+  }, rulesErr));
+}
+
+/* التبويبات */
+$("tabs").onclick = e => {
+  const t = e.target.dataset.tab; if (!t) return;
+  ["tabStudents","tabClasses","tabUsers"].forEach(id => $(id).hidden = id !== t);
+  [...$("tabs").children].forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+};
+
+const className = id => (classes.find(c => c.id === id) || {}).name || "بدون قسم";
+
+/* الأقسام */
+function fillClassSelects(){
+  const keepF = $("fltClass").value, keepC = $("fClass").value;
+  const flt = $("fltClass"), sel = $("fClass");
+  flt.textContent = ""; sel.textContent = "";
+  flt.add(new Option("كل الأقسام", ""));
+  classes.forEach(c => { flt.add(new Option(c.name, c.id)); sel.add(new Option(c.name, c.id)); });
+  flt.value = classes.some(c => c.id === keepF) ? keepF : "";
+  if (classes.some(c => c.id === keepC)) sel.value = keepC;
+}
+
+function renderClasses(){
+  const box = $("classList"); box.textContent = "";
+  if (!classes.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا توجد أقسام بعد. أضف قسماً للبدء."; box.appendChild(p); return; }
+  classes.forEach(c => {
+    const n = students.filter(s => s.classId === c.id).length;
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = c.name;
+    const s = document.createElement("small"); s.textContent = n + " تلميذ";
+    info.append(b, s);
+    const act = document.createElement("div"); act.className = "actions";
+    const ed = document.createElement("button"); ed.className = "small"; ed.textContent = "تعديل";
+    ed.onclick = async () => {
+      const v = prompt("اسم القسم", c.name);
+      if (v && v.trim() && v.trim() !== c.name) {
+        try { await updateDoc(doc(db, "classes", c.id), {name: v.trim()}); } catch { $("adminErr").textContent = "تعذّر تعديل القسم."; }
+      }
+    };
+    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "حذف";
+    del.onclick = async () => {
+      if (n) return alert("لا يمكن حذف قسم فيه تلاميذ. انقل التلاميذ أو احذفهم أولاً.");
+      if (!confirm("حذف القسم «" + c.name + "»؟")) return;
+      try { await deleteDoc(doc(db, "classes", c.id)); } catch { $("adminErr").textContent = "تعذّر حذف القسم."; }
+    };
+    act.append(ed, del); row.append(info, act); box.appendChild(row);
+  });
+}
+
+$("btnAddClass").onclick = async () => {
+  const v = $("newClass").value.trim(); if (!v) return;
+  if (classes.some(c => c.name === v)) return alert("هذا القسم موجود.");
+  try { await addDoc(collection(db, "classes"), {name: v, createdAt: serverTimestamp()}); $("newClass").value = ""; $("adminErr").textContent = ""; }
+  catch { $("adminErr").textContent = "تعذّرت إضافة القسم. تأكد من قواعد Firestore."; }
+};
+
+/* التلاميذ */
+function renderStudents(){
+  $("stAll").textContent = students.length;
+  $("stMale").textContent = students.filter(s => s.gender === "ذكر").length;
+  $("stFemale").textContent = students.filter(s => s.gender === "أنثى").length;
+
+  const q = $("q").value.trim().toLowerCase(), cf = $("fltClass").value;
+  const list = students.filter(s =>
+    (!cf || s.classId === cf) &&
+    (!q || (s.name || "").toLowerCase().includes(q) || (s.regNo || "").toLowerCase().includes(q)));
+
+  const box = $("studentList"); box.textContent = "";
+  if (!list.length) {
+    const p = document.createElement("p"); p.className = "empty";
+    p.textContent = students.length ? "لا توجد نتائج مطابقة." : "لا توجد ملفات تلاميذ بعد. اضغط «إضافة تلميذ» للبدء.";
+    box.appendChild(p); return;
+  }
+  list.forEach(s => {
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = s.name;
+    const sm = document.createElement("small");
+    sm.textContent = [className(s.classId), s.gender, s.birth, s.regNo && ("رقم " + s.regNo)].filter(Boolean).join(" | ");
+    info.append(b, sm);
+    const act = document.createElement("div"); act.className = "actions";
+    const ed = document.createElement("button"); ed.className = "small"; ed.textContent = "تعديل";
+    ed.onclick = () => openForm(s);
+    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "حذف";
+    del.onclick = async () => {
+      if (!confirm("حذف ملف التلميذ «" + s.name + "»؟")) return;
+      try { await deleteDoc(doc(db, "students", s.id)); } catch { $("adminErr").textContent = "تعذّر حذف التلميذ."; }
+    };
+    act.append(ed, del); row.append(info, act); box.appendChild(row);
+  });
+}
+$("q").oninput = renderStudents;
+$("fltClass").onchange = renderStudents;
+
+function openForm(s){
+  if (!classes.length) { alert("أضف قسماً أولاً من تبويب «الأقسام»."); return; }
+  editingId = s ? s.id : null;
+  $("formTitle").textContent = s ? "تعديل ملف التلميذ" : "إضافة تلميذ";
+  $("fName").value = s ? s.name : "";
+  $("fGender").value = s ? s.gender : "ذكر";
+  $("fClass").value = s && classes.some(c => c.id === s.classId) ? s.classId : classes[0].id;
+  $("fBirth").value = s ? (s.birth || "") : "";
+  $("fReg").value = s ? (s.regNo || "") : "";
+  $("formErr").textContent = "";
+  $("studentForm").hidden = false;
+  $("studentForm").scrollIntoView({behavior:"smooth", block:"start"});
+  $("fName").focus();
+}
+function closeForm(){ $("studentForm").hidden = true; editingId = null; }
+$("btnAdd").onclick = () => openForm(null);
+$("btnCancel").onclick = closeForm;
+
+$("btnSave").onclick = async () => {
+  const name = $("fName").value.trim();
+  if (!name) { $("formErr").textContent = "اكتب اسم التلميذ ولقبه."; return; }
+  const data = {name, gender:$("fGender").value, classId:$("fClass").value, birth:$("fBirth").value, regNo:$("fReg").value.trim()};
+  try {
+    if (editingId) await updateDoc(doc(db, "students", editingId), data);
+    else await addDoc(collection(db, "students"), {...data, createdAt: serverTimestamp()});
+    $("adminErr").textContent = ""; closeForm();
+  } catch { $("formErr").textContent = "تعذّر الحفظ. تأكد من قواعد Firestore ثم أعد المحاولة."; }
+};
+
+/* التصدير */
+$("btnCsv").onclick = () => {
+  if (!students.length) return alert("لا يوجد تلاميذ للتصدير.");
+  const esc = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+  const rows = [["الاسم واللقب","الجنس","القسم","تاريخ الميلاد","رقم التسجيل"]]
+    .concat(students.map(s => [s.name, s.gender, className(s.classId), s.birth, s.regNo]));
+  const csv = "\uFEFF" + rows.map(r => r.map(esc).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+  a.download = "التلاميذ.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+};
+
+/* الحسابات */
+function listUsers(myUid) {
+  stops.push(onSnapshot(collection(db, "users"), snap => {
+    const box = $("users"); box.textContent = "";
+    snap.docs.forEach(d => {
+      const u = d.data(), row = document.createElement("div"); row.className = "row";
+      const info = document.createElement("div");
+      const b = document.createElement("b"); b.textContent = u.name || u.email;
+      const s = document.createElement("small"); s.textContent = u.email;
+      info.append(b, s);
+      const sel = document.createElement("select"); sel.style.width = "auto";
+      for (const k in ROLES) { const o = new Option(ROLES[k], k, false, k === u.role); sel.add(o); }
+      sel.disabled = d.id === myUid;
+      sel.onchange = () => updateDoc(doc(db, "users", d.id), {role: sel.value});
+      row.append(info, sel); box.appendChild(row);
+    });
+  }));
+}
+</script>
+</body>
+</html>
