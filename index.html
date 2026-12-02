@@ -1,142 +1,144 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>مدرستي</title>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#173b63">
+<title>مدرسة عائشة أم المؤمنين - إدارة التلاميذ</title>
 <style>
-:root{--ink:#14213d;--paper:#f6f7f4;--card:#fff;--green:#1f7a5c;--line:#dfe3dc;--warn:#b3261e;--muted:#5d6678}
-@media (prefers-color-scheme:dark){:root{--ink:#eef1f6;--paper:#10161f;--card:#18202c;--green:#4cc39b;--line:#2a3445;--warn:#ff8a80;--muted:#9aa5b8}}
-*{box-sizing:border-box}
-body{margin:0;font-family:Cairo,system-ui,sans-serif;background:var(--paper);color:var(--ink);min-height:100vh}
-main{max-width:560px;margin:0 auto;padding:24px 16px}
-h1{font-size:2.2rem;font-weight:800;margin:8px 0}
-h2{font-size:1.25rem;margin:0 0 12px}
-p{line-height:1.9;color:var(--muted);margin:6px 0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-top:16px}
-button,select{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 16px;background:var(--card);color:var(--ink)}
-button.main{background:var(--green);color:#fff;border-color:var(--green);font-weight:600;width:100%;padding:14px}
-button:focus-visible,select:focus-visible{outline:3px solid var(--green);outline-offset:2px}
-.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.who{font-weight:600}.who small{display:block;color:var(--muted);font-weight:400}
-.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
-.row:first-of-type{border-top:0}
-.row div{min-width:0}.row b,.row small{display:block;overflow-wrap:anywhere}
-.row small{color:var(--muted)}
-.err{color:var(--warn);min-height:1.5em}
-[hidden]{display:none!important}
+:root{--navy:#173b63;--blue:#2877c7;--bg:#f3f6fa;--ink:#1f2937;--muted:#718096;--line:#e3e9f0;--red:#b42318}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Tahoma,Arial,sans-serif;color:var(--ink)}
+header{background:var(--navy);color:white;padding:17px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:12px}.logo{font-size:30px}.brand h1{font-size:19px;margin:0}.brand p{font-size:12px;color:#d6e5f4;margin:5px 0 0}
+.year{font-size:12px;white-space:nowrap;background:#ffffff1c;padding:8px 10px;border-radius:20px}
+.layout{display:grid;grid-template-columns:220px 1fr;min-height:calc(100vh - 75px)}
+aside{background:#fff;border-left:1px solid var(--line);padding:15px 10px}
+nav button{display:block;width:100%;text-align:right;border:0;background:transparent;padding:12px;border-radius:9px;margin:3px 0;font:inherit;color:#425166;cursor:pointer}
+nav button.active,nav button:hover{background:#eaf2fb;color:var(--navy);font-weight:bold}
+main{padding:22px;max-width:1250px;width:100%;margin:auto}
+h2{font-size:22px;margin:0 0 5px}.sub{color:var(--muted);font-size:12px;margin-bottom:18px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+.card,.panel{background:#fff;border:1px solid var(--line);border-radius:13px;padding:15px;box-shadow:0 3px 12px #173b6308}
+.klabel{color:var(--muted);font-size:12px}.knum{font-size:25px;color:var(--navy);font-weight:bold;margin-top:8px}
+.panel h3{font-size:16px;margin:0 0 14px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+button,.btn{font-family:inherit;cursor:pointer}
+.primary{background:var(--blue);color:#fff;border:0;border-radius:8px;padding:10px 14px}
+.secondary{background:#edf3f9;color:var(--navy);border:1px solid #d6e2ef;border-radius:8px;padding:9px 12px}
+.danger{background:#fff1f0;color:var(--red);border:1px solid #f4c7c3;border-radius:7px;padding:7px 9px}
+input,select{font:inherit;padding:10px;border:1px solid #ccd6e0;border-radius:8px;background:white;min-width:0;width:100%}
+label{font-size:12px;color:#526174;display:block;margin-bottom:5px}
+.gridform{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.field{min-width:0}.full{grid-column:1/-1}
+.toolbar{display:grid;grid-template-columns:1fr 190px;gap:10px;margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:13px;background:white}
+th,td{padding:11px 8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:middle}
+th{background:#f7f9fc;color:#627084;font-weight:normal}
+.tablewrap{overflow:auto;border:1px solid var(--line);border-radius:10px}
+.empty{text-align:center;color:var(--muted);padding:28px}
+.tag{display:inline-block;background:#edf5ff;color:#245a91;padding:4px 8px;border-radius:20px;font-size:11px}
+.note{background:#fff8e8;border:1px solid #f0dfb6;color:#75591d;padding:12px;border-radius:10px;font-size:12px;line-height:1.7;margin-top:14px}
+.hidden{display:none!important}
+.modal{position:fixed;inset:0;background:#10243c88;display:flex;align-items:center;justify-content:center;padding:15px;z-index:5}
+.dialog{background:white;border-radius:14px;padding:20px;width:min(700px,100%);max-height:92vh;overflow:auto}
+.dialoghead{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.close{border:0;background:#eef2f6;border-radius:50%;width:32px;height:32px;font-size:18px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
+@media(max-width:800px){.layout{grid-template-columns:1fr}aside{padding:7px;border-left:0;border-bottom:1px solid var(--line)}nav{display:flex;overflow:auto;gap:4px}nav button{white-space:nowrap;width:auto;font-size:12px;padding:10px}main{padding:13px}.gridform{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:480px){header{padding:13px}.brand h1{font-size:15px}.brand p{font-size:10px}.year{font-size:10px}.cards{gap:7px}.card{padding:11px}.knum{font-size:21px}.gridform{grid-template-columns:1fr}.toolbar{grid-template-columns:1fr}.actions>*{flex:1}}
 </style>
 </head>
 <body>
+<header>
+ <div class="brand"><div class="logo">🎓</div><div><h1>مدرسة عائشة أم المؤمنين</h1><p>بوسمغون – ولاية الأبيض سيد الشيخ</p></div></div>
+ <div class="year">السنة الدراسية 2026–2027</div>
+</header>
+<div class="layout">
+<aside><nav>
+<button class="active" data-page="students" onclick="page('students',this)">👨‍🎓 التلاميذ</button>
+<button data-page="classes" onclick="page('classes',this)">🏫 الأقسام</button>
+<button data-page="stats" onclick="page('stats',this)">📊 الإحصائيات</button>
+</nav></aside>
 <main>
-  <section id="loading"><p>جارٍ التحميل…</p></section>
-
-  <section id="login" hidden>
-    <h1>مدرستي</h1>
-    <p>سجّل الدخول بحساب جوجل للوصول إلى فضائك: الإدارة أو المعلمين أو الأولياء.</p>
-    <div class="card">
-      <button class="main" id="btnLogin">الدخول بحساب جوجل</button>
-      <p class="err" id="err"></p>
-    </div>
-  </section>
-
-  <section id="app" hidden>
-    <div class="top">
-      <div class="who" id="who"></div>
-      <button id="btnOut">تسجيل الخروج</button>
-    </div>
-    <div class="card" id="pending" hidden>
-      <h2>حسابك قيد المراجعة</h2>
-      <p>أنشأنا حسابك. بعد أن تحدّد الإدارة صفتك (معلم أو ولي) يظهر لك فضاؤك هنا.</p>
-    </div>
-    <div class="card" id="teacher" hidden>
-      <h2>فضاء المعلمين</h2>
-      <p>هذا الفضاء قيد الإنشاء: الغياب والملاحظات والنتائج.</p>
-    </div>
-    <div class="card" id="parent" hidden>
-      <h2>فضاء الأولياء</h2>
-      <p>هذا الفضاء قيد الإنشاء: ملف الابن والحضور والإعلانات.</p>
-    </div>
-    <div class="card" id="admin" hidden>
-      <h2>فضاء الإدارة: الحسابات</h2>
-      <p>حدّد صفة كل مستخدم. المستخدم الجديد يبدأ بصفة «قيد المراجعة».</p>
-      <div id="users"></div>
-    </div>
-  </section>
+<section id="students">
+<h2>إدارة التلاميذ</h2><div class="sub">إضافة ملفات التلاميذ وتعديلها والبحث فيها حسب القسم</div>
+<div class="cards">
+ <div class="card"><div class="klabel">عدد التلاميذ المسجلين</div><div class="knum" id="totalStudents">0</div></div>
+ <div class="card"><div class="klabel">عدد الذكور</div><div class="knum" id="boys">0</div></div>
+ <div class="card"><div class="klabel">عدد الإناث</div><div class="knum" id="girls">0</div></div>
+</div>
+<div class="panel">
+ <div class="actions"><button class="primary" onclick="openStudent()">＋ إضافة تلميذ</button><button class="secondary" onclick="exportCSV()">⬇ تصدير قائمة التلاميذ CSV</button></div>
+ <div class="toolbar"><input id="search" placeholder="ابحث بالاسم أو اللقب أو رقم التسجيل..." oninput="renderStudents()"><select id="filterClass" onchange="renderStudents()"><option value="">كل الأقسام</option></select></div>
+ <div class="tablewrap"><table><thead><tr><th>الاسم واللقب</th><th>الجنس</th><th>القسم</th><th>تاريخ الميلاد</th><th>الإجراءات</th></tr></thead><tbody id="studentRows"></tbody></table></div>
+ <div id="studentEmpty" class="empty">لا توجد ملفات تلاميذ بعد. اضغط «إضافة تلميذ» للبدء.</div>
+</div>
+</section>
+<section id="classes" class="hidden">
+<h2>إدارة الأقسام</h2><div class="sub">الأقسام الأولية المعتمدة في المشروع، ويمكنك إضافة قسم أو حذفه</div>
+<div class="panel">
+ <div class="actions"><button class="primary" onclick="addClass()">＋ إضافة قسم</button></div>
+ <div class="tablewrap"><table><thead><tr><th>اسم القسم</th><th>عدد التلاميذ</th><th>الإجراءات</th></tr></thead><tbody id="classRows"></tbody></table></div>
+ <div class="note">أدرجنا الأقسام التالية كبداية وفق القائمة المتوفرة للمؤسسة. راجعها وأكدها قبل إدخال بيانات التلاميذ.</div>
+</div>
+</section>
+<section id="stats" class="hidden">
+<h2>الإحصائيات</h2><div class="sub">ملخص أعداد التلاميذ حسب الجنس والقسم</div>
+<div class="cards">
+ <div class="card"><div class="klabel">إجمالي التلاميذ</div><div class="knum" id="statTotal">0</div></div>
+ <div class="card"><div class="klabel">الذكور</div><div class="knum" id="statBoys">0</div></div>
+ <div class="card"><div class="klabel">الإناث</div><div class="knum" id="statGirls">0</div></div>
+</div>
+<div class="panel"><h3>التوزيع حسب القسم</h3><div class="tablewrap"><table><thead><tr><th>القسم</th><th>الذكور</th><th>الإناث</th><th>المجموع</th></tr></thead><tbody id="statsRows"></tbody></table></div></div>
+</section>
+<div class="note">تنبيه: هذه النسخة تحفظ البيانات على هذا الجهاز والمتصفح فقط. لا توجد بعد مزامنة بين حسابات الإدارة والمعلمين والأولياء. سنضيف قاعدة بيانات مشتركة وآمنة في المرحلة التالية.</div>
 </main>
+</div>
+<footer>مدرسة عائشة أم المؤمنين – مشروع تسيير المؤسسة التربوية</footer>
 
-<script type="module">
-import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,collection,onSnapshot,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+<div id="studentModal" class="modal hidden">
+<div class="dialog">
+ <div class="dialoghead"><h3 id="modalTitle">إضافة تلميذ</h3><button class="close" onclick="closeStudent()">×</button></div>
+ <form id="studentForm" onsubmit="saveStudent(event)">
+ <input type="hidden" id="editId">
+ <div class="gridform">
+  <div class="field"><label>الاسم</label><input id="first" required></div>
+  <div class="field"><label>اللقب</label><input id="last" required></div>
+  <div class="field"><label>الجنس</label><select id="gender" required><option value="">اختر</option><option value="ذكر">ذكر</option><option value="أنثى">أنثى</option></select></div>
+  <div class="field"><label>القسم</label><select id="className" required></select></div>
+  <div class="field"><label>تاريخ الميلاد</label><input id="birth" type="date"></div>
+  <div class="field"><label>رقم التسجيل (اختياري)</label><input id="reg"></div>
+  <div class="field full"><label>ملاحظات (اختياري)</label><input id="remarks"></div>
+ </div>
+ <div class="actions" style="margin-top:18px"><button class="primary" type="submit">حفظ الملف</button><button class="secondary" type="button" onclick="closeStudent()">إلغاء</button></div>
+ </form>
+</div></div>
 
-const firebaseConfig = {
-  apiKey: "AIzaSyBJvCc4cj3hEbQx4h40Yfu39AZAApkyf4Y",
-  authDomain: "madrasti-aicha-64db2.firebaseapp.com",
-  projectId: "madrasti-aicha-64db2",
-  storageBucket: "madrasti-aicha-64db2.firebasestorage.app",
-  messagingSenderId: "720639275986",
-  appId: "1:720639275986:web:5fcb970f50929418824e0b"
-};
-const OWNER = "sontac365roz@gmail.com";
-const ROLES = {pending:"قيد المراجعة",teacher:"معلم",parent:"ولي",admin:"إدارة"};
-
-const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
-const $ = id => document.getElementById(id);
-const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
-let stopUsers = null;
-
-$("btnLogin").onclick = async () => {
-  $("err").textContent = "";
-  try { await signInWithPopup(auth, new GoogleAuthProvider()); }
-  catch (e) { $("err").textContent = "تعذّر الدخول. تأكد من الاتصال وأن النافذة المنبثقة غير محظورة، ثم أعد المحاولة."; }
-};
-$("btnOut").onclick = () => signOut(auth);
-
-onAuthStateChanged(auth, async user => {
-  if (stopUsers) { stopUsers(); stopUsers = null; }
-  if (!user) return show("login");
-  show("loading");
-  try {
-    const ref = doc(db, "users", user.uid);
-    let snap = await getDoc(ref);
-    if (!snap.exists()) {
-      const role = user.email === OWNER ? "admin" : "pending";
-      await setDoc(ref, {name:user.displayName||"", email:user.email, role, createdAt:serverTimestamp()});
-      snap = await getDoc(ref);
-    }
-    const role = snap.data().role;
-    $("who").textContent = user.displayName || user.email;
-    const small = document.createElement("small");
-    small.textContent = ROLES[role] || role;
-    $("who").appendChild(small);
-    ["pending","teacher","parent","admin"].forEach(r => $(r).hidden = r !== role);
-    if (role === "admin") listUsers(user.uid);
-    show("app");
-  } catch (e) {
-    $("err").textContent = "حدث خطأ في قراءة حسابك. تحقق من قواعد Firestore.";
-    show("login"); signOut(auth);
-  }
-});
-
-function listUsers(myUid) {
-  stopUsers = onSnapshot(collection(db, "users"), snap => {
-    const box = $("users"); box.textContent = "";
-    snap.docs.forEach(d => {
-      const u = d.data(), row = document.createElement("div"); row.className = "row";
-      const info = document.createElement("div");
-      const b = document.createElement("b"); b.textContent = u.name || u.email;
-      const s = document.createElement("small"); s.textContent = u.email;
-      info.append(b, s);
-      const sel = document.createElement("select");
-      for (const k in ROLES) { const o = new Option(ROLES[k], k, false, k === u.role); sel.add(o); }
-      sel.disabled = d.id === myUid;
-      sel.onchange = () => updateDoc(doc(db, "users", d.id), {role: sel.value});
-      row.append(info, sel); box.appendChild(row);
-    });
-  });
+<script>
+const DEFAULT_CLASSES=["الأولى أ","الأولى ب","الثانية أ","الثانية ب","الثانية مكيف","الثالثة أ","الثالثة ب","الثالثة ج","الرابعة أ","الرابعة ب","الرابعة ج","الخامسة أ","الخامسة ب"];
+let classes=JSON.parse(localStorage.getItem("madrasti_classes")||"null")||DEFAULT_CLASSES;
+let students=JSON.parse(localStorage.getItem("madrasti_students")||"[]");
+const $=id=>document.getElementById(id);
+function persist(){localStorage.setItem("madrasti_classes",JSON.stringify(classes));localStorage.setItem("madrasti_students",JSON.stringify(students));}
+function page(id,btn){document.querySelectorAll("main section").forEach(s=>s.classList.add("hidden"));$(id).classList.remove("hidden");document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));btn.classList.add("active");refresh();}
+function fillClassSelects(){let opts=classes.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");$("filterClass").innerHTML='<option value="">كل الأقسام</option>'+opts;$("className").innerHTML=opts;}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function openStudent(id=null){
+ $("studentForm").reset();$("editId").value="";$("modalTitle").textContent=id?"تعديل ملف تلميذ":"إضافة تلميذ";
+ fillClassSelects();
+ if(id){let s=students.find(x=>x.id===id);if(!s)return;$("editId").value=id;$("first").value=s.first;$("last").value=s.last;$("gender").value=s.gender;$("className").value=s.className;$("birth").value=s.birth||"";$("reg").value=s.reg||"";$("remarks").value=s.remarks||"";}
+ $("studentModal").classList.remove("hidden");
 }
+function closeStudent(){$("studentModal").classList.add("hidden");}
+function saveStudent(e){e.preventDefault();let id=$("editId").value;let obj={id:id||String(Date.now()),first:$("first").value.trim(),last:$("last").value.trim(),gender:$("gender").value,className:$("className").value,birth:$("birth").value,reg:$("reg").value.trim(),remarks:$("remarks").value.trim()};if(id)students=students.map(s=>s.id===id?obj:s);else students.push(obj);persist();closeStudent();refresh();}
+function deleteStudent(id){if(confirm("هل تريد حذف ملف هذا التلميذ؟")){students=students.filter(s=>s.id!==id);persist();refresh();}}
+function renderStudents(){let q=$("search").value.trim().toLowerCase(),cl=$("filterClass").value;let list=students.filter(s=>(!cl||s.className===cl)&&(`${s.first} ${s.last} ${s.reg}`.toLowerCase().includes(q)));$("studentRows").innerHTML=list.map(s=>`<tr><td>${esc(s.first)} ${esc(s.last)}</td><td>${esc(s.gender)}</td><td><span class="tag">${esc(s.className)}</span></td><td>${esc(s.birth||"—")}</td><td><button class="secondary" onclick="openStudent('${s.id}')">تعديل</button> <button class="danger" onclick="deleteStudent('${s.id}')">حذف</button></td></tr>`).join("");$("studentEmpty").classList.toggle("hidden",list.length>0);}
+function renderClasses(){$("classRows").innerHTML=classes.map((c,i)=>`<tr><td>${esc(c)}</td><td>${students.filter(s=>s.className===c).length}</td><td><button class="danger" onclick="removeClass(${i})">حذف القسم</button></td></tr>`).join("");}
+function addClass(){let n=prompt("أدخل اسم القسم الجديد:");if(n&&n.trim()){n=n.trim();if(classes.includes(n)){alert("هذا القسم موجود بالفعل.");return;}classes.push(n);persist();refresh();}}
+function removeClass(i){let c=classes[i];if(students.some(s=>s.className===c)){alert("لا يمكن حذف قسم مرتبط بتلاميذ. انقل التلاميذ إلى قسم آخر أولاً.");return;}if(confirm("حذف القسم "+c+"؟")){classes.splice(i,1);persist();refresh();}}
+function renderStats(){let b=students.filter(s=>s.gender==="ذكر").length,g=students.filter(s=>s.gender==="أنثى").length;$("totalStudents").textContent=$("statTotal").textContent=students.length;$("boys").textContent=$("statBoys").textContent=b;$("girls").textContent=$("statGirls").textContent=g;$("statsRows").innerHTML=classes.map(c=>{let a=students.filter(s=>s.className===c),bb=a.filter(s=>s.gender==="ذكر").length,gg=a.filter(s=>s.gender==="أنثى").length;return `<tr><td>${esc(c)}</td><td>${bb}</td><td>${gg}</td><td>${a.length}</td></tr>`}).join("");}
+function exportCSV(){let rows=[["الاسم","اللقب","الجنس","القسم","تاريخ الميلاد","رقم التسجيل","ملاحظات"],...students.map(s=>[s.first,s.last,s.gender,s.className,s.birth,s.reg,s.remarks])];let csv="\uFEFF"+rows.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";")).join("\n");let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="قائمة_التلاميذ.csv";a.click();URL.revokeObjectURL(a.href);}
+function refresh(){fillClassSelects();renderStudents();renderClasses();renderStats();}
+refresh();
 </script>
-</body>
-</html>
+</body></html>
