@@ -227,7 +227,7 @@ function listen(key, q, cb){ if (live[key]) live[key](); live[key] = onSnapshot(
 /* ---------- الدخول ---------- */
 $("btnLogin").onclick = async () => {
   $("err").textContent = "";
-  try { await signInWithPopup(auth, new GoogleAuthProvider()); }
+  try { const gp = new GoogleAuthProvider(); gp.setCustomParameters({prompt:"select_account"}); await signInWithPopup(auth, gp); }
   catch (e) { $("err").textContent = "تعذّر الدخول. تأكد من الاتصال وأن النافذة المنبثقة غير محظورة، ثم أعد المحاولة."; }
 };
 $("btnOut").onclick = () => signOut(auth);
