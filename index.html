@@ -203,7 +203,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp,query,where} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp,query,where,getDocs} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBJvCc4cj3hEbQx4h40Yfu39AZAApkyf4Y",
@@ -399,6 +399,10 @@ function closeForm(){ $("studentForm").hidden = true; editingId = null; }
 $("btnAdd").onclick = () => openForm(null);
 $("btnCancel").onclick = closeForm;
 
+async function syncAttendance(id, data){
+  const snap = await getDocs(query(collection(db, "attendance"), where("studentId", "==", id)));
+  await Promise.all(snap.docs.map(d => updateDoc(d.ref, {parentEmail:data.parentEmail, studentName:data.name, classId:data.classId})));
+}
 $("btnSave").onclick = async () => {
   const name = $("fName").value.trim();
   if (!name) { $("formErr").textContent = "اكتب اسم التلميذ ولقبه."; return; }
@@ -406,7 +410,7 @@ $("btnSave").onclick = async () => {
   if (parentEmail && !/^\S+@\S+\.\S+$/.test(parentEmail)) { $("formErr").textContent = "بريد الولي غير صحيح."; return; }
   const data = {name, gender:$("fGender").value, classId:$("fClass").value, birth:$("fBirth").value, regNo:$("fReg").value.trim(), parentEmail};
   try {
-    if (editingId) await updateDoc(doc(db, "students", editingId), data);
+    if (editingId) { await updateDoc(doc(db, "students", editingId), data); try { await syncAttendance(editingId, data); } catch {} }
     else await addDoc(collection(db, "students"), {...data, createdAt: serverTimestamp()});
     $("adminErr").textContent = ""; closeForm();
   } catch { $("formErr").textContent = "تعذّر الحفظ. تأكد من قواعد Firestore ثم أعد المحاولة."; }
