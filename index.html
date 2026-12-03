@@ -86,12 +86,14 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
           <select id="rpKind"><option value="grade">نتيجة</option><option value="note">ملاحظة</option></select>
         </label>
         <div id="rpGradeBox">
-          <label>المادة<input id="rpSubject" autocomplete="off"></label>
-          <label>الاختبار أو الفرض<input id="rpExam" autocomplete="off" placeholder="مثال: اختبار الفصل الأول"></label>
-          <label>العلامة<input id="rpScore" type="number" step="0.25" inputmode="decimal"></label>
-          <label>من<input id="rpMax" type="number" value="10" inputmode="decimal"></label>
+          <label>المادة<select id="rpSubject"><option value="">— اختر المادة —</option><option value="اللغة العربية">اللغة العربية</option><option value="الرياضيات">الرياضيات</option><option value="التربية الإسلامية">التربية الإسلامية</option><option value="التربية المدنية">التربية المدنية</option><option value="التربية العلمية والتكنولوجية">التربية العلمية والتكنولوجية</option><option value="التاريخ">التاريخ</option><option value="الجغرافيا">الجغرافيا</option><option value="اللغة الفرنسية">اللغة الفرنسية</option><option value="اللغة الإنجليزية">اللغة الإنجليزية</option><option value="التربية التشكيلية">التربية التشكيلية</option><option value="التربية الموسيقية">التربية الموسيقية</option><option value="التربية البدنية والرياضية">التربية البدنية والرياضية</option><option value="__other">أخرى (اكتب)</option></select></label>
+          <input id="rpSubjectOther" placeholder="اكتب اسم المادة" autocomplete="off" hidden style="margin-top:8px">
+          <label>الفصل<select id="rpExam"><option value="">— اختر الفصل —</option><option value="الفصل الأول">الفصل الأول</option><option value="الفصل الثاني">الفصل الثاني</option><option value="الفصل الثالث">الفصل الثالث</option></select></label>
+          <label>العلامة<select id="rpScore"></select></label>
+          <label>من<select id="rpMax"><option value="10">10</option><option value="20">20</option></select></label>
         </div>
-        <label>ملاحظة<input id="rpText" autocomplete="off"></label>
+        <label>ملاحظة<select id="rpText"><option value="">— اختر ملاحظة —</option><option value="ممتاز، واصل">ممتاز، واصل</option><option value="مجتهد">مجتهد</option><option value="نتائج حسنة">نتائج حسنة</option><option value="نتائج متوسطة">نتائج متوسطة</option><option value="يحتاج إلى مزيد من الجهد">يحتاج إلى مزيد من الجهد</option><option value="يحتاج إلى متابعة في المنزل">يحتاج إلى متابعة في المنزل</option><option value="كثير الغياب">كثير الغياب</option><option value="سلوك حسن">سلوك حسن</option><option value="يحاول المشاركة في القسم">يحاول المشاركة في القسم</option><option value="قليل المشاركة">قليل المشاركة</option><option value="كثير الحركة داخل القسم">كثير الحركة داخل القسم</option><option value="يُرجى مراجعة المعلم">يُرجى مراجعة المعلم</option><option value="__other">أخرى (اكتب)</option></select></label>
+        <input id="rpTextOther" placeholder="اكتب الملاحظة" autocomplete="off" hidden style="margin-top:8px">
         <p class="err" id="rpErr"></p>
         <div class="formbtns">
           <button class="main" id="btnRpSave">حفظ</button>
@@ -128,6 +130,16 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
           </div>
         </div>
 
+        <div class="card" id="impBox" hidden>
+          <h2>معاينة الاستيراد</h2>
+          <p id="impSum"></p>
+          <div id="impErr"></div>
+          <div class="formbtns">
+            <button class="main" id="btnImpGo">تأكيد الاستيراد</button>
+            <button id="btnImpCancel">إغلاق</button>
+          </div>
+        </div>
+
         <div class="card" id="studentForm" hidden>
           <h2 id="formTitle">إضافة تلميذ</h2>
           <label>الاسم واللقب<input id="fName" autocomplete="off"></label>
@@ -150,6 +162,11 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
             <button class="main" id="btnAdd">إضافة تلميذ</button>
             <button id="btnCsv">تصدير CSV</button>
           </div>
+          <div class="formbtns">
+            <button id="btnImport">استيراد من CSV</button>
+            <button id="btnTpl">تحميل النموذج</button>
+          </div>
+          <input type="file" id="csvFile" accept=".csv,.txt,text/csv" hidden>
           <div class="bar">
             <input id="q" type="search" placeholder="ابحث بالاسم أو رقم التسجيل">
             <select id="fltClass"></select>
@@ -234,7 +251,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp,query,where,getDocs} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp,query,where,getDocs,writeBatch} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBJvCc4cj3hEbQx4h40Yfu39AZAApkyf4Y",
@@ -462,8 +479,8 @@ $("btnSave").onclick = async () => {
 $("btnCsv").onclick = () => {
   if (!students.length) return alert("لا يوجد تلاميذ للتصدير.");
   const esc = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-  const rows = [["الاسم واللقب","الجنس","القسم","تاريخ الميلاد","رقم التسجيل"]]
-    .concat(students.map(s => [s.name, s.gender, className(s.classId), s.birth, s.regNo]));
+  const rows = [HEAD]
+    .concat(students.map(s => [s.name, s.gender, className(s.classId), s.birth, s.regNo, s.parentEmail]));
   const csv = "\uFEFF" + rows.map(r => r.map(esc).join(",")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
@@ -701,7 +718,7 @@ function emptyP(box, txt){ const p = document.createElement("p"); p.className = 
 function openReport(s){
   rpStudent = s;
   $("rpTitle").textContent = "ملاحظة أو نتيجة: " + s.name;
-  $("rpKind").value = "grade"; $("rpSubject").value = ""; $("rpExam").value = ""; $("rpScore").value = ""; $("rpMax").value = "10"; $("rpText").value = "";
+  $("rpKind").value = "grade"; $("rpSubject").value = ""; $("rpSubjectOther").value = ""; $("rpExam").value = ""; $("rpMax").value = "10"; fillScores(); $("rpText").value = ""; $("rpTextOther").value = ""; toggleOther();
   $("rpErr").textContent = ""; $("rpGradeBox").hidden = false; $("rpForm").hidden = false;
   $("rpForm").scrollIntoView({behavior:"smooth", block:"start"});
   listen("rpS", query(collection(db, "reports"), where("studentId", "==", s.id)), snap => {
@@ -711,21 +728,30 @@ function openReport(s){
     list.forEach(r => box.appendChild(repRow(r, false, true)));
   });
 }
+const pick = (sel, oth) => $(sel).value === "__other" ? $(oth).value.trim() : $(sel).value;
+function toggleOther(){ $("rpSubjectOther").hidden = $("rpSubject").value !== "__other"; $("rpTextOther").hidden = $("rpText").value !== "__other"; }
+function fillScores(){
+  const max = parseFloat($("rpMax").value) || 10, sel = $("rpScore"); sel.textContent = "";
+  sel.add(new Option("— اختر العلامة —", ""));
+  for (let v = 0; v <= max + 1e-9; v += 0.25) sel.add(new Option(String(v), String(v)));
+}
+$("rpSubject").onchange = toggleOther; $("rpText").onchange = toggleOther; $("rpMax").onchange = fillScores;
 $("rpKind").onchange = () => { $("rpGradeBox").hidden = $("rpKind").value !== "grade"; };
 $("btnRpCancel").onclick = () => { $("rpForm").hidden = true; rpStudent = null; if (live.rpS) { live.rpS(); delete live.rpS; } };
 $("btnRpSave").onclick = async () => {
   if (!rpStudent) return;
-  const kind = $("rpKind").value, text = $("rpText").value.trim();
+  const kind = $("rpKind").value, text = pick("rpText", "rpTextOther");
   const rec = {studentId:rpStudent.id, studentName:rpStudent.name, classId:rpStudent.classId, parentEmail:rpStudent.parentEmail || "", kind, text, date:today(), createdAt:serverTimestamp()};
   if (kind === "grade") {
-    const score = parseFloat($("rpScore").value), max = parseFloat($("rpMax").value), subject = $("rpSubject").value.trim();
+    const score = parseFloat($("rpScore").value), max = parseFloat($("rpMax").value), subject = pick("rpSubject", "rpSubjectOther");
     if (!subject) { $("rpErr").textContent = "اكتب المادة."; return; }
-    if (isNaN(score) || isNaN(max) || max <= 0 || score < 0 || score > max) { $("rpErr").textContent = "تحقق من العلامة (يجب ألا تتجاوز المجموع)."; return; }
-    Object.assign(rec, {subject, exam:$("rpExam").value.trim(), score, max});
+    if (!$("rpExam").value) { $("rpErr").textContent = "اختر الفصل."; return; }
+    if (isNaN(score) || isNaN(max) || max <= 0 || score < 0 || score > max) { $("rpErr").textContent = "اختر العلامة."; return; }
+    Object.assign(rec, {subject, exam:$("rpExam").value, score, max});
   } else if (!text) { $("rpErr").textContent = "اكتب الملاحظة."; return; }
   try {
     await addDoc(collection(db, "reports"), rec);
-    $("rpErr").textContent = ""; $("rpScore").value = ""; $("rpText").value = ""; $("rpExam").value = "";
+    $("rpErr").textContent = ""; $("rpScore").value = ""; $("rpText").value = ""; $("rpTextOther").value = ""; toggleOther();
   } catch { $("rpErr").textContent = "تعذّر الحفظ. تأكد من قواعد Firestore (مجموعة reports)."; }
 };
 
@@ -737,6 +763,103 @@ function renderAllReports(){
   list.forEach(r => box.appendChild(repRow(r, true, true)));
 }
 $("rpClass").onchange = renderAllReports;
+
+/* استيراد التلاميذ من CSV */
+const HEAD = ["الاسم واللقب","الجنس","القسم","تاريخ الميلاد","رقم التسجيل","بريد الولي"];
+const norm = t => String(t || "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim().toLowerCase();
+let pending = [];
+function parseCsv(text){
+  text = text.replace(/^\uFEFF/, "");
+  const first = text.split(/\r?\n/)[0] || "", n = c => first.split(c).length;
+  const d = n(";") > n(",") ? ";" : (n("\t") > n(",") ? "\t" : ",");
+  const rows = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i+1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === d) { row.push(cur); cur = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i+1] === "\n") i++; row.push(cur); cur = ""; if (row.some(x => x.trim() !== "")) rows.push(row); row = []; }
+    else cur += c;
+  }
+  row.push(cur); if (row.some(x => x.trim() !== "")) rows.push(row);
+  return rows;
+}
+function fixDate(v){
+  v = String(v || "").trim().replace(/[٠-٩]/g, ch => "٠١٢٣٤٥٦٧٨٩".indexOf(ch));
+  if (!v) return "";
+  let m;
+  if ((m = v.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/))) return m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0");
+  if ((m = v.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/))) return m[3] + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0");
+  return null;
+}
+function handleCsvText(text){
+  let rows = parseCsv(text);
+  if (rows.length && norm(rows[0][0]).includes("الاسم")) rows = rows.slice(1);
+  const ok = [], errs = []; let dup = 0;
+  const seenReg = new Set(students.filter(x => x.regNo).map(x => x.regNo));
+  const seenNC = new Set(students.map(x => norm(x.name) + "|" + x.classId));
+  rows.forEach((r, i) => {
+    const line = i + 2;
+    const [name = "", g = "", cls = "", birth = "", reg = "", parent = ""] = r.map(x => (x || "").trim());
+    if (!name) { errs.push("سطر " + line + ": الاسم فارغ"); return; }
+    const gn = norm(g);
+    const gender = ["ذكر","ذ","m","male","ولد"].includes(gn) ? "ذكر" : (["انثي","ا","f","female","بنت"].includes(gn) ? "أنثى" : null);
+    if (!gender) { errs.push("سطر " + line + ": الجنس غير مفهوم (" + g + ")"); return; }
+    const c = classes.find(x => norm(x.name) === norm(cls));
+    if (!c) { errs.push("سطر " + line + ": القسم غير موجود (" + cls + ")"); return; }
+    const b = fixDate(birth);
+    if (b === null) { errs.push("سطر " + line + ": تاريخ الميلاد غير صحيح (" + birth + ")"); return; }
+    const pe = parent.toLowerCase();
+    if (pe && !/^\S+@\S+\.\S+$/.test(pe)) { errs.push("سطر " + line + ": بريد الولي غير صحيح"); return; }
+    if ((reg && seenReg.has(reg)) || seenNC.has(norm(name) + "|" + c.id)) { dup++; return; }
+    if (reg) seenReg.add(reg);
+    seenNC.add(norm(name) + "|" + c.id);
+    ok.push({name, gender, classId:c.id, birth:b, regNo:reg, parentEmail:pe});
+  });
+  pending = ok;
+  $("impSum").textContent = ok.length + " تلميذ جاهز للاستيراد، " + dup + " مكرر سيُتخطى، " + errs.length + " سطر فيه خطأ.";
+  const box = $("impErr"); box.textContent = "";
+  errs.slice(0, 20).forEach(e => { const p = document.createElement("p"); p.className = "err"; p.textContent = e; box.appendChild(p); });
+  if (errs.length > 20) { const p = document.createElement("p"); p.textContent = "… و " + (errs.length - 20) + " أخطاء أخرى."; box.appendChild(p); }
+  $("btnImpGo").hidden = !ok.length;
+  $("impBox").hidden = false;
+  $("impBox").scrollIntoView({behavior:"smooth", block:"start"});
+}
+$("btnImport").onclick = () => {
+  if (!classes.length) return alert("أضف الأقسام أولاً من تبويب «الأقسام».");
+  $("csvFile").click();
+};
+$("csvFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const buf = await f.arrayBuffer();
+  let text;
+  try { text = new TextDecoder("utf-8", {fatal:true}).decode(buf); }
+  catch { text = new TextDecoder("windows-1256").decode(buf); }
+  handleCsvText(text);
+};
+$("btnImpCancel").onclick = () => { $("impBox").hidden = true; pending = []; };
+$("btnImpGo").onclick = async () => {
+  if (!pending.length) return;
+  $("btnImpGo").hidden = true; $("impSum").textContent = "جارٍ الاستيراد…";
+  try {
+    const col = collection(db, "students");
+    for (let i = 0; i < pending.length; i += 400) {
+      const b = writeBatch(db);
+      pending.slice(i, i + 400).forEach(st => b.set(doc(col), {...st, createdAt: serverTimestamp()}));
+      await b.commit();
+    }
+    $("impSum").textContent = "تم استيراد " + pending.length + " تلميذ بنجاح.";
+    $("impErr").textContent = ""; pending = [];
+  } catch { $("impSum").textContent = "تعذّر الاستيراد. تأكد من الاتصال وقواعد Firestore، ثم أعد المحاولة."; $("btnImpGo").hidden = false; }
+};
+$("btnTpl").onclick = () => {
+  const lines = [HEAD, ["محمد أمين بن علي","ذكر","السنة الأولى أ","2020-05-25","12580","parent@gmail.com"], ["فاطمة بن أحمد","أنثى","السنة الأولى أ","2020-03-10","12581",""]];
+  const csv = "\uFEFF" + lines.map(r => r.join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+  a.download = "students_template.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+};
 
 /* الحسابات */
 function listUsers(myUid) {
