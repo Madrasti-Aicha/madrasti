@@ -80,11 +80,32 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
       <label>التاريخ<input id="tcDate" type="date"></label>
       <p id="tcCount"></p>
       <div id="tcList"></div>
+      <div id="rpForm" hidden style="margin-top:16px;border-top:1px solid var(--line);padding-top:8px">
+        <h2 id="rpTitle">ملاحظة أو نتيجة</h2>
+        <label>النوع
+          <select id="rpKind"><option value="grade">نتيجة</option><option value="note">ملاحظة</option></select>
+        </label>
+        <div id="rpGradeBox">
+          <label>المادة<input id="rpSubject" autocomplete="off"></label>
+          <label>الاختبار أو الفرض<input id="rpExam" autocomplete="off" placeholder="مثال: اختبار الفصل الأول"></label>
+          <label>العلامة<input id="rpScore" type="number" step="0.25" inputmode="decimal"></label>
+          <label>من<input id="rpMax" type="number" value="10" inputmode="decimal"></label>
+        </div>
+        <label>ملاحظة<input id="rpText" autocomplete="off"></label>
+        <p class="err" id="rpErr"></p>
+        <div class="formbtns">
+          <button class="main" id="btnRpSave">حفظ</button>
+          <button id="btnRpCancel">إغلاق</button>
+        </div>
+        <div id="rpHist" style="margin-top:12px"></div>
+      </div>
     </div>
     <div class="card" id="parent" hidden>
       <h2>فضاء الأولياء: غياب أبنائك</h2>
       <p class="err" id="pMsg"></p>
       <div id="pList"></div>
+      <h2 style="margin-top:18px">الملاحظات والنتائج</h2>
+      <div id="pRep"></div>
     </div>
 
     <div id="admin" hidden>
@@ -93,6 +114,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
         <button data-tab="tabClasses">الأقسام</button>
         <button data-tab="tabTeachers">المعلمون</button>
         <button data-tab="tabAbsence">الغياب</button>
+        <button data-tab="tabReports">النتائج</button>
         <button data-tab="tabUsers">الحسابات</button>
       </div>
       <p class="err" id="adminErr"></p>
@@ -189,6 +211,15 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
         </div>
       </div>
 
+      <div id="tabReports" hidden>
+        <div class="card">
+          <h2>الملاحظات والنتائج</h2>
+          <div class="bar"><select id="rpClass"></select></div>
+          <p id="rpCount"></p>
+          <div id="rpAll"></div>
+        </div>
+      </div>
+
       <div id="tabUsers" hidden>
         <div class="card">
           <h2>فضاء الإدارة: الحسابات</h2>
@@ -232,7 +263,7 @@ $("btnLogin").onclick = async () => {
 };
 $("btnOut").onclick = () => signOut(auth);
 
-function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; tcStudents = []; tcAbs = []; }
+function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; }
 
 onAuthStateChanged(auth, async user => {
   stopAll();
@@ -269,6 +300,10 @@ const rulesErr = () => { $("adminErr").textContent = "تعذّرت قراءة ا
 function startAdmin(myUid){
   listUsers(myUid);
   $("abDate").value = today(); watchAbsence();
+  stops.push(onSnapshot(collection(db, "reports"), snap => {
+    allReports = snap.docs.map(x => ({id:x.id, ...x.data()}));
+    renderAllReports();
+  }, rulesErr));
   stops.push(onSnapshot(collection(db, "classes"), snap => {
     classes = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
     renderClasses(); fillClassSelects(); renderStudents(); renderTeachers();
@@ -286,7 +321,7 @@ function startAdmin(myUid){
 /* التبويبات */
 $("tabs").onclick = e => {
   const t = e.target.dataset.tab; if (!t) return;
-  ["tabStudents","tabClasses","tabTeachers","tabAbsence","tabUsers"].forEach(id => $(id).hidden = id !== t);
+  ["tabStudents","tabClasses","tabTeachers","tabAbsence","tabReports","tabUsers"].forEach(id => $(id).hidden = id !== t);
   [...$("tabs").children].forEach(b => b.classList.toggle("on", b.dataset.tab === t));
 };
 
@@ -303,6 +338,10 @@ function fillClassSelects(){
   const ab = $("abClass"), keepA = ab.value; ab.textContent = ""; ab.add(new Option("كل الأقسام", ""));
   classes.forEach(c => ab.add(new Option(c.name, c.id)));
   ab.value = classes.some(c => c.id === keepA) ? keepA : "";
+  const rc = $("rpClass"), keepR = rc.value; rc.textContent = ""; rc.add(new Option("كل الأقسام", ""));
+  classes.forEach(c => rc.add(new Option(c.name, c.id)));
+  rc.value = classes.some(c => c.id === keepR) ? keepR : "";
+  renderAllReports();
   renderAbsence();
   if (classes.some(c => c.id === keepC)) sel.value = keepC;
 }
@@ -401,7 +440,10 @@ $("btnCancel").onclick = closeForm;
 
 async function syncAttendance(id, data){
   const snap = await getDocs(query(collection(db, "attendance"), where("studentId", "==", id)));
-  await Promise.all(snap.docs.map(d => updateDoc(d.ref, {parentEmail:data.parentEmail, studentName:data.name, classId:data.classId})));
+  const upd = {parentEmail:data.parentEmail, studentName:data.name, classId:data.classId};
+  await Promise.all(snap.docs.map(d => updateDoc(d.ref, upd)));
+  const sn2 = await getDocs(query(collection(db, "reports"), where("studentId", "==", id)));
+  await Promise.all(sn2.docs.map(d => updateDoc(d.ref, upd)));
 }
 $("btnSave").onclick = async () => {
   const name = $("fName").value.trim();
@@ -603,7 +645,10 @@ function renderTeacher(){
         $("tcMsg").textContent = "";
       } catch { $("tcMsg").textContent = "تعذّر الحفظ. تأكد من الاتصال وقواعد Firestore."; }
     };
-    row.append(info, btn); box.appendChild(row);
+    const act = document.createElement("div"); act.className = "actions";
+    const rb = document.createElement("button"); rb.className = "small"; rb.textContent = "ملاحظة / نتيجة";
+    rb.onclick = () => openReport(s);
+    act.append(rb, btn); row.append(info, act); box.appendChild(row);
   });
 }
 $("tcClass").onchange = watchTeacher;
@@ -623,7 +668,75 @@ function startParent(user){
       info.append(b, sm); row.append(info); box.appendChild(row);
     });
   });
+  listen("pR", query(collection(db, "reports"), where("parentEmail", "==", (user.email || "").toLowerCase())), snap => {
+    const box = $("pRep"); box.textContent = "";
+    const list = snap.docs.map(x => ({id:x.id, ...x.data()})).sort(byDate);
+    if (!list.length) return emptyP(box, "لا توجد ملاحظات أو نتائج.");
+    list.forEach(r => box.appendChild(repRow(r, true, false)));
+  });
 }
+
+/* الملاحظات والنتائج */
+let rpStudent = null, allReports = [];
+const byDate = (a, b) => (b.date || "").localeCompare(a.date || "");
+function repText(r){
+  if (r.kind === "grade") return [(r.subject || "") + (r.exam ? " — " + r.exam : ""), r.score + " / " + r.max + (r.text ? " | " + r.text : "")];
+  return ["ملاحظة", r.text || ""];
+}
+function repRow(r, withName, onDel){
+  const row = document.createElement("div"); row.className = "row";
+  const info = document.createElement("div"), t = repText(r);
+  const b = document.createElement("b"); b.textContent = (withName ? r.studentName + ": " : "") + t[0];
+  const sm = document.createElement("small"); sm.textContent = t[1] + (r.date ? " | " + r.date : "");
+  info.append(b, sm); row.append(info);
+  if (onDel) {
+    const d = document.createElement("button"); d.className = "small danger"; d.textContent = "حذف";
+    d.onclick = async () => { if (confirm("حذف هذا السجل؟")) { try { await deleteDoc(doc(db, "reports", r.id)); } catch { $("rpErr").textContent = "تعذّر الحذف."; $("adminErr").textContent = "تعذّر الحذف."; } } };
+    row.append(d);
+  }
+  return row;
+}
+function emptyP(box, txt){ const p = document.createElement("p"); p.className = "empty"; p.textContent = txt; box.appendChild(p); }
+
+function openReport(s){
+  rpStudent = s;
+  $("rpTitle").textContent = "ملاحظة أو نتيجة: " + s.name;
+  $("rpKind").value = "grade"; $("rpSubject").value = ""; $("rpExam").value = ""; $("rpScore").value = ""; $("rpMax").value = "10"; $("rpText").value = "";
+  $("rpErr").textContent = ""; $("rpGradeBox").hidden = false; $("rpForm").hidden = false;
+  $("rpForm").scrollIntoView({behavior:"smooth", block:"start"});
+  listen("rpS", query(collection(db, "reports"), where("studentId", "==", s.id)), snap => {
+    const box = $("rpHist"); box.textContent = "";
+    const list = snap.docs.map(x => ({id:x.id, ...x.data()})).sort(byDate);
+    if (!list.length) return emptyP(box, "لا توجد سجلات لهذا التلميذ بعد.");
+    list.forEach(r => box.appendChild(repRow(r, false, true)));
+  });
+}
+$("rpKind").onchange = () => { $("rpGradeBox").hidden = $("rpKind").value !== "grade"; };
+$("btnRpCancel").onclick = () => { $("rpForm").hidden = true; rpStudent = null; if (live.rpS) { live.rpS(); delete live.rpS; } };
+$("btnRpSave").onclick = async () => {
+  if (!rpStudent) return;
+  const kind = $("rpKind").value, text = $("rpText").value.trim();
+  const rec = {studentId:rpStudent.id, studentName:rpStudent.name, classId:rpStudent.classId, parentEmail:rpStudent.parentEmail || "", kind, text, date:today(), createdAt:serverTimestamp()};
+  if (kind === "grade") {
+    const score = parseFloat($("rpScore").value), max = parseFloat($("rpMax").value), subject = $("rpSubject").value.trim();
+    if (!subject) { $("rpErr").textContent = "اكتب المادة."; return; }
+    if (isNaN(score) || isNaN(max) || max <= 0 || score < 0 || score > max) { $("rpErr").textContent = "تحقق من العلامة (يجب ألا تتجاوز المجموع)."; return; }
+    Object.assign(rec, {subject, exam:$("rpExam").value.trim(), score, max});
+  } else if (!text) { $("rpErr").textContent = "اكتب الملاحظة."; return; }
+  try {
+    await addDoc(collection(db, "reports"), rec);
+    $("rpErr").textContent = ""; $("rpScore").value = ""; $("rpText").value = ""; $("rpExam").value = "";
+  } catch { $("rpErr").textContent = "تعذّر الحفظ. تأكد من قواعد Firestore (مجموعة reports)."; }
+};
+
+function renderAllReports(){
+  const cf = $("rpClass").value, box = $("rpAll"); box.textContent = "";
+  const list = allReports.filter(r => !cf || r.classId === cf).sort(byDate);
+  $("rpCount").textContent = list.length + " سجل";
+  if (!list.length) return emptyP(box, "لا توجد سجلات.");
+  list.forEach(r => box.appendChild(repRow(r, true, true)));
+}
+$("rpClass").onchange = renderAllReports;
 
 /* الحسابات */
 function listUsers(myUid) {
