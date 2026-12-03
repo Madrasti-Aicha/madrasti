@@ -183,6 +183,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
           </div>
           <p id="abCount"></p>
           <div id="abList"></div>
+          <h2 style="margin-top:22px">تسجيل الغياب (للإدارة)</h2>
+          <p id="abHint"></p>
+          <div id="abMark"></div>
         </div>
       </div>
 
@@ -272,7 +275,7 @@ function startAdmin(myUid){
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "students"), snap => {
     students = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
-    renderStudents(); renderClasses();
+    renderStudents(); renderClasses(); renderAbsence();
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "teachers"), snap => {
     teachers = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
@@ -508,6 +511,7 @@ function watchAbsence(){
 }
 function renderAbsence(){
   const cf = $("abClass").value, list = absences.filter(a => !cf || a.classId === cf);
+  renderMark(cf);
   $("abCount").textContent = list.length + " غائب في هذا اليوم";
   const box = $("abList"); box.textContent = "";
   if (!list.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا غياب مسجّل."; box.appendChild(p); return; }
@@ -520,6 +524,29 @@ function renderAbsence(){
     const del = document.createElement("button"); del.className = "small danger"; del.textContent = "إلغاء الغياب";
     del.onclick = async () => { try { await deleteDoc(doc(db, "attendance", a.id)); } catch { $("adminErr").textContent = "تعذّر الإلغاء."; } };
     row.append(info, del); box.appendChild(row);
+  });
+}
+function renderMark(cf){
+  const box = $("abMark"); box.textContent = "";
+  if (!cf) { $("abHint").textContent = "اختر قسمًا من القائمة أعلاه لتسجيل الغياب."; return; }
+  $("abHint").textContent = "";
+  const d = $("abDate").value; if (!d) return;
+  const list = students.filter(s => s.classId === cf);
+  if (!list.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا يوجد تلاميذ في هذا القسم."; box.appendChild(p); return; }
+  list.forEach(s => {
+    const abs = absences.some(a => a.studentId === s.id);
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div"); const b = document.createElement("b"); b.textContent = s.name; info.append(b);
+    const btn = document.createElement("button"); btn.className = abs ? "small danger" : "small"; btn.textContent = abs ? "غائب ✓" : "حاضر";
+    btn.onclick = async () => {
+      const id = d + "_" + s.id;
+      try {
+        if (abs) await deleteDoc(doc(db, "attendance", id));
+        else await setDoc(doc(db, "attendance", id), {date:d, studentId:s.id, studentName:s.name, classId:s.classId, parentEmail:s.parentEmail || "", createdAt:serverTimestamp()});
+        $("adminErr").textContent = "";
+      } catch { $("adminErr").textContent = "تعذّر تسجيل الغياب."; }
+    };
+    row.append(info, btn); box.appendChild(row);
   });
 }
 $("abDate").onchange = watchAbsence;
