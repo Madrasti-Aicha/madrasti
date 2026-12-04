@@ -248,6 +248,7 @@ textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10
           <h2>إعلان جديد</h2>
           <label>العنوان<input id="annTitle" autocomplete="off"></label>
           <label>نص الإعلان<textarea id="annBody"></textarea></label>
+          <label>صور مرفقة (اختياري، حتى 3 صور: تصوير أو من المعرض)<input id="annImg" type="file" accept="image/*" multiple></label>
           <label>موجّه إلى
             <select id="annAud">
               <option value="all">الجميع (المعلمون والأولياء)</option>
@@ -898,16 +899,56 @@ $("btnTpl").onclick = () => {
 /* الإعلانات */
 let allAnn = [];
 const AUD = {all:"للجميع", teachers:"للمعلمين", parents:"للأولياء"};
+async function shrink(file){
+  const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+  const k = Math.min(1, 1400 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  let q = 0.72, out = c.toDataURL("image/jpeg", q);
+  while (out.length > 650000 && q > 0.3) { q -= 0.1; out = c.toDataURL("image/jpeg", q); }
+  if (out.length > 900000) throw new Error("big");
+  return out;
+}
 function annRow(a, withDel){
   const row = document.createElement("div"); row.className = "row";
   const info = document.createElement("div");
   const b = document.createElement("b"); b.textContent = a.title;
   const sm = document.createElement("small"); sm.textContent = (a.date || "") + (withDel ? " | " + (AUD[a.audience] || "") : "");
   const p = document.createElement("p"); p.style.whiteSpace = "pre-wrap"; p.textContent = a.text || "";
-  info.append(b, sm, p); row.append(info);
+  info.append(b, sm, p);
+  const n = a.imgCount || 0;
+  if (n > 0) {
+    const imgBox = document.createElement("div");
+    const vb = document.createElement("button"); vb.className = "small"; vb.style.marginTop = "8px"; vb.textContent = "عرض الصور (" + n + ")";
+    vb.onclick = async () => {
+      if (imgBox.childElementCount) { imgBox.textContent = ""; vb.textContent = "عرض الصور (" + n + ")"; return; }
+      vb.textContent = "جارٍ التحميل…";
+      try {
+        const snap = await getDocs(collection(db, "announcements", a.id, "images"));
+        snap.docs.sort((x, y) => Number(x.id) - Number(y.id)).forEach(x => {
+          const im = document.createElement("img"); im.src = x.data().data; im.alt = a.title;
+          im.style.cssText = "width:100%;border-radius:10px;margin-top:8px;border:1px solid var(--line)";
+          imgBox.appendChild(im);
+        });
+        vb.textContent = "إخفاء الصور";
+      } catch { vb.textContent = "تعذّر تحميل الصور"; }
+    };
+    info.append(vb, imgBox);
+  }
+  row.append(info);
   if (withDel) {
     const d = document.createElement("button"); d.className = "small danger"; d.textContent = "حذف";
-    d.onclick = async () => { if (confirm("حذف هذا الإعلان؟")) { try { await deleteDoc(doc(db, "announcements", a.id)); } catch { $("annErr").textContent = "تعذّر الحذف."; } } };
+    d.onclick = async () => {
+      if (!confirm("حذف هذا الإعلان؟")) return;
+      try {
+        const b = writeBatch(db);
+        const im = await getDocs(collection(db, "announcements", a.id, "images"));
+        im.docs.forEach(x => b.delete(x.ref));
+        b.delete(doc(db, "announcements", a.id));
+        await b.commit();
+      } catch { $("annErr").textContent = "تعذّر الحذف."; }
+    };
     row.append(d);
   }
   return row;
@@ -931,10 +972,19 @@ $("btnAnnSave").onclick = async () => {
   const title = $("annTitle").value.trim(), text = $("annBody").value.trim();
   if (!title) { $("annErr").textContent = "اكتب عنوان الإعلان."; return; }
   if (!text) { $("annErr").textContent = "اكتب نص الإعلان."; return; }
+  const btn = $("btnAnnSave"), files = [...$("annImg").files].slice(0, 3), imgs = [];
+  btn.disabled = true; btn.textContent = "جارٍ النشر…";
   try {
-    await addDoc(collection(db, "announcements"), {title, text, audience:$("annAud").value, date:today(), createdAt:serverTimestamp()});
-    $("annTitle").value = ""; $("annBody").value = ""; $("annErr").textContent = "";
-  } catch { $("annErr").textContent = "تعذّر النشر. تأكد من قواعد Firestore (مجموعة announcements)."; }
+    for (const f of files) imgs.push(await shrink(f));
+  } catch { $("annErr").textContent = "تعذّر تجهيز إحدى الصور. جرّب صورة أخرى."; btn.disabled = false; btn.textContent = "نشر الإعلان"; return; }
+  try {
+    const ref = doc(collection(db, "announcements")), b = writeBatch(db);
+    b.set(ref, {title, text, audience:$("annAud").value, date:today(), createdAt:serverTimestamp(), imgCount:imgs.length});
+    imgs.forEach((d, i) => b.set(doc(db, "announcements", ref.id, "images", String(i)), {data:d}));
+    await b.commit();
+    $("annTitle").value = ""; $("annBody").value = ""; $("annImg").value = ""; $("annErr").textContent = "";
+  } catch { $("annErr").textContent = "تعذّر النشر. تأكد من قواعد Firestore (الإعلانات والصور)."; }
+  btn.disabled = false; btn.textContent = "نشر الإعلان";
 };
 
 /* الحسابات */
