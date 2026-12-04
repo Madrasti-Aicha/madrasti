@@ -48,6 +48,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .checks{margin-top:6px;border:1px solid var(--line);border-radius:10px;padding:4px 12px 12px;max-height:240px;overflow-y:auto}
 .checks label{display:flex;align-items:center;gap:10px;font-weight:400;margin-top:10px}
 .checks input{width:auto;margin:0;transform:scale(1.25)}
+textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 14px;background:var(--card);color:var(--ink);width:100%;min-height:96px;margin-top:6px;font-weight:400}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -72,6 +73,10 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
     <div class="card" id="pending" hidden>
       <h2>حسابك قيد المراجعة</h2>
       <p>أنشأنا حسابك. بعد أن تحدّد الإدارة صفتك (معلم أو ولي) يظهر لك فضاؤك هنا.</p>
+    </div>
+    <div class="card" id="annBox" hidden>
+      <h2>الإعلانات</h2>
+      <div id="annList"></div>
     </div>
     <div class="card" id="teacher" hidden>
       <h2>فضاء المعلم: تسجيل الغياب</h2>
@@ -117,6 +122,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
         <button data-tab="tabTeachers">المعلمون</button>
         <button data-tab="tabAbsence">الغياب</button>
         <button data-tab="tabReports">النتائج</button>
+        <button data-tab="tabAnn">الإعلانات</button>
         <button data-tab="tabUsers">الحسابات</button>
       </div>
       <p class="err" id="adminErr"></p>
@@ -237,6 +243,27 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
         </div>
       </div>
 
+      <div id="tabAnn" hidden>
+        <div class="card">
+          <h2>إعلان جديد</h2>
+          <label>العنوان<input id="annTitle" autocomplete="off"></label>
+          <label>نص الإعلان<textarea id="annBody"></textarea></label>
+          <label>موجّه إلى
+            <select id="annAud">
+              <option value="all">الجميع (المعلمون والأولياء)</option>
+              <option value="teachers">المعلمون فقط</option>
+              <option value="parents">الأولياء فقط</option>
+            </select>
+          </label>
+          <p class="err" id="annErr"></p>
+          <div class="formbtns"><button class="main" id="btnAnnSave">نشر الإعلان</button></div>
+        </div>
+        <div class="card">
+          <h2>الإعلانات المنشورة</h2>
+          <div id="annAll"></div>
+        </div>
+      </div>
+
       <div id="tabUsers" hidden>
         <div class="card">
           <h2>فضاء الإدارة: الحسابات</h2>
@@ -280,7 +307,7 @@ $("btnLogin").onclick = async () => {
 };
 $("btnOut").onclick = () => signOut(auth);
 
-function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; }
+function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; }
 
 onAuthStateChanged(auth, async user => {
   stopAll();
@@ -300,6 +327,7 @@ onAuthStateChanged(auth, async user => {
     small.textContent = ROLES[role] || role;
     $("who").appendChild(small);
     ["pending","teacher","parent","admin"].forEach(r => $(r).hidden = r !== role);
+    $("annBox").hidden = !(role === "teacher" || role === "parent");
     if (role === "admin") startAdmin(user.uid);
     else if (role === "teacher") startTeacher(user);
     else if (role === "parent") startParent(user);
@@ -317,6 +345,10 @@ const rulesErr = () => { $("adminErr").textContent = "تعذّرت قراءة ا
 function startAdmin(myUid){
   listUsers(myUid);
   $("abDate").value = today(); watchAbsence();
+  stops.push(onSnapshot(collection(db, "announcements"), snap => {
+    allAnn = snap.docs.map(x => ({id:x.id, ...x.data()}));
+    renderAdminAnn();
+  }, rulesErr));
   stops.push(onSnapshot(collection(db, "reports"), snap => {
     allReports = snap.docs.map(x => ({id:x.id, ...x.data()}));
     renderAllReports();
@@ -338,7 +370,7 @@ function startAdmin(myUid){
 /* التبويبات */
 $("tabs").onclick = e => {
   const t = e.target.dataset.tab; if (!t) return;
-  ["tabStudents","tabClasses","tabTeachers","tabAbsence","tabReports","tabUsers"].forEach(id => $(id).hidden = id !== t);
+  ["tabStudents","tabClasses","tabTeachers","tabAbsence","tabReports","tabAnn","tabUsers"].forEach(id => $(id).hidden = id !== t);
   [...$("tabs").children].forEach(b => b.classList.toggle("on", b.dataset.tab === t));
 };
 
@@ -618,6 +650,7 @@ $("abClass").onchange = renderAbsence;
 /* فضاء المعلم */
 function startTeacher(user){
   $("tcDate").value = today();
+  listenAnn("teachers");
   listen("tT", query(collection(db, "teachers"), where("email", "==", (user.email || "").toLowerCase())), tsnap => {
     const t = tsnap.docs[0];
     if (!t) { $("tcMsg").textContent = "لم تسجّل الإدارة بريدك كمعلم بعد."; return; }
@@ -673,6 +706,7 @@ $("tcDate").onchange = watchTeacher;
 
 /* فضاء الولي */
 function startParent(user){
+  listenAnn("parents");
   listen("pA", query(collection(db, "attendance"), where("parentEmail", "==", (user.email || "").toLowerCase())), snap => {
     const list = snap.docs.map(x => x.data()).sort((a, b) => b.date.localeCompare(a.date));
     const box = $("pList"); box.textContent = "";
@@ -859,6 +893,48 @@ $("btnTpl").onclick = () => {
   a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
   a.download = "students_template.csv";
   document.body.appendChild(a); a.click(); a.remove();
+};
+
+/* الإعلانات */
+let allAnn = [];
+const AUD = {all:"للجميع", teachers:"للمعلمين", parents:"للأولياء"};
+function annRow(a, withDel){
+  const row = document.createElement("div"); row.className = "row";
+  const info = document.createElement("div");
+  const b = document.createElement("b"); b.textContent = a.title;
+  const sm = document.createElement("small"); sm.textContent = (a.date || "") + (withDel ? " | " + (AUD[a.audience] || "") : "");
+  const p = document.createElement("p"); p.style.whiteSpace = "pre-wrap"; p.textContent = a.text || "";
+  info.append(b, sm, p); row.append(info);
+  if (withDel) {
+    const d = document.createElement("button"); d.className = "small danger"; d.textContent = "حذف";
+    d.onclick = async () => { if (confirm("حذف هذا الإعلان؟")) { try { await deleteDoc(doc(db, "announcements", a.id)); } catch { $("annErr").textContent = "تعذّر الحذف."; } } };
+    row.append(d);
+  }
+  return row;
+}
+const sortAnn = l => l.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0)));
+function listenAnn(aud){
+  listen("ann", collection(db, "announcements"), snap => {
+    const list = sortAnn(snap.docs.map(x => ({id:x.id, ...x.data()}))).filter(a => a.audience === "all" || a.audience === aud);
+    const box = $("annList"); box.textContent = "";
+    if (!list.length) return emptyP(box, "لا توجد إعلانات.");
+    list.forEach(a => box.appendChild(annRow(a, false)));
+  });
+}
+function renderAdminAnn(){
+  const box = $("annAll"); box.textContent = "";
+  const l = sortAnn(allAnn.slice());
+  if (!l.length) return emptyP(box, "لا توجد إعلانات.");
+  l.forEach(a => box.appendChild(annRow(a, true)));
+}
+$("btnAnnSave").onclick = async () => {
+  const title = $("annTitle").value.trim(), text = $("annBody").value.trim();
+  if (!title) { $("annErr").textContent = "اكتب عنوان الإعلان."; return; }
+  if (!text) { $("annErr").textContent = "اكتب نص الإعلان."; return; }
+  try {
+    await addDoc(collection(db, "announcements"), {title, text, audience:$("annAud").value, date:today(), createdAt:serverTimestamp()});
+    $("annTitle").value = ""; $("annBody").value = ""; $("annErr").textContent = "";
+  } catch { $("annErr").textContent = "تعذّر النشر. تأكد من قواعد Firestore (مجموعة announcements)."; }
 };
 
 /* الحسابات */
