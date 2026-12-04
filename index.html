@@ -49,6 +49,13 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .checks label{display:flex;align-items:center;gap:10px;font-weight:400;margin-top:10px}
 .checks input{width:auto;margin:0;transform:scale(1.25)}
 textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 14px;background:var(--card);color:var(--ink);width:100%;min-height:96px;margin-top:6px;font-weight:400}
+#sheet td,#sheet th{border:1px solid #888;padding:6px 8px;text-align:center;color:#111}
+@media print{
+  body > *:not(#repOverlay){display:none!important}
+  #repOverlay{position:static!important;background:#fff!important;padding:0!important;overflow:visible!important}
+  #repOverlay .noprint{display:none!important}
+  #sheet{max-width:none!important;padding:0!important}
+}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -113,6 +120,10 @@ textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10
       <div id="pList"></div>
       <h2 style="margin-top:18px">الملاحظات والنتائج</h2>
       <div id="pRep"></div>
+      <h2 style="margin-top:18px">كشف النقاط</h2>
+      <label>التلميذ<select id="pkStudent"></select></label>
+      <label>الفصل<select id="pkTerm"><option value="الفصل الأول">الفصل الأول</option><option value="الفصل الثاني">الفصل الثاني</option><option value="الفصل الثالث">الفصل الثالث</option></select></label>
+      <div class="formbtns"><button class="main" id="btnPk">عرض الكشف</button></div>
     </div>
 
     <div id="admin" hidden>
@@ -241,6 +252,23 @@ textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10
           <p id="rpCount"></p>
           <div id="rpAll"></div>
         </div>
+        <div class="card">
+          <h2>كشف النقاط</h2>
+          <label>التلميذ<select id="kcStudent"></select></label>
+          <label>الفصل<select id="kcTerm"><option value="الفصل الأول">الفصل الأول</option><option value="الفصل الثاني">الفصل الثاني</option><option value="الفصل الثالث">الفصل الثالث</option></select></label>
+          <div class="formbtns"><button class="main" id="btnKc">عرض الكشف</button></div>
+        </div>
+        <div class="card">
+          <h2>إعداد الكشف: المؤسسة والختم</h2>
+          <label>اسم المؤسسة<input id="stName" autocomplete="off"></label>
+          <label>السنة الدراسية<input id="stYear" autocomplete="off" placeholder="2026-2027"></label>
+          <label>اسم المدير<input id="stDir" autocomplete="off"></label>
+          <div class="formbtns" style="margin-top:10px"><button id="btnStamp" type="button">🖼️ رفع صورة الختم والإمضاء</button></div>
+          <input type="file" id="stampFile" accept="image/*" hidden>
+          <div id="stampPrev"></div>
+          <p class="err" id="stErr"></p>
+          <div class="formbtns"><button class="main" id="btnStSave">حفظ الإعداد</button></div>
+        </div>
       </div>
 
       <div id="tabAnn" hidden>
@@ -346,6 +374,7 @@ const rulesErr = () => { $("adminErr").textContent = "تعذّرت قراءة ا
 function startAdmin(myUid){
   listUsers(myUid);
   $("abDate").value = today(); watchAbsence();
+  loadSchool().then(fillSchoolForm);
   stops.push(onSnapshot(collection(db, "announcements"), snap => {
     allAnn = snap.docs.map(x => ({id:x.id, ...x.data()}));
     renderAdminAnn();
@@ -360,7 +389,7 @@ function startAdmin(myUid){
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "students"), snap => {
     students = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
-    renderStudents(); renderClasses(); renderAbsence();
+    renderStudents(); renderClasses(); renderAbsence(); fillKc();
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "teachers"), snap => {
     teachers = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
@@ -708,6 +737,7 @@ $("tcDate").onchange = watchTeacher;
 /* فضاء الولي */
 function startParent(user){
   listenAnn("parents");
+  loadSchool();
   listen("pA", query(collection(db, "attendance"), where("parentEmail", "==", (user.email || "").toLowerCase())), snap => {
     const list = snap.docs.map(x => x.data()).sort((a, b) => b.date.localeCompare(a.date));
     const box = $("pList"); box.textContent = "";
@@ -722,6 +752,7 @@ function startParent(user){
   });
   listen("pR", query(collection(db, "reports"), where("parentEmail", "==", (user.email || "").toLowerCase())), snap => {
     const box = $("pRep"); box.textContent = "";
+    parentReports = snap.docs.map(x => ({id:x.id, ...x.data()})); fillPk();
     const list = snap.docs.map(x => ({id:x.id, ...x.data()})).sort(byDate);
     if (!list.length) return emptyP(box, "لا توجد ملاحظات أو نتائج.");
     list.forEach(r => box.appendChild(repRow(r, true, false)));
@@ -776,7 +807,7 @@ $("btnRpCancel").onclick = () => { $("rpForm").hidden = true; rpStudent = null; 
 $("btnRpSave").onclick = async () => {
   if (!rpStudent) return;
   const kind = $("rpKind").value, text = pick("rpText", "rpTextOther");
-  const rec = {studentId:rpStudent.id, studentName:rpStudent.name, classId:rpStudent.classId, parentEmail:rpStudent.parentEmail || "", kind, text, date:today(), createdAt:serverTimestamp()};
+  const rec = {studentId:rpStudent.id, studentName:rpStudent.name, classId:rpStudent.classId, className:((myClasses.find(c => c.id === rpStudent.classId) || classes.find(c => c.id === rpStudent.classId) || {}).name) || "", parentEmail:rpStudent.parentEmail || "", kind, text, date:today(), createdAt:serverTimestamp()};
   if (kind === "grade") {
     const score = parseFloat($("rpScore").value), max = parseFloat($("rpMax").value), subject = pick("rpSubject", "rpSubjectOther");
     if (!subject) { $("rpErr").textContent = "اكتب المادة."; return; }
@@ -986,6 +1017,111 @@ $("btnAnnSave").onclick = async () => {
   } catch { $("annErr").textContent = "تعذّر النشر. تأكد من قواعد Firestore (الإعلانات والصور)."; }
   btn.disabled = false; btn.textContent = "نشر الإعلان";
 };
+
+/* كشف النقاط */
+let school = {}, parentReports = [], stampData = "";
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function loadSchool(){
+  try { const d = await getDoc(doc(db, "settings", "school")); school = d.exists() ? d.data() : {}; } catch { school = {}; }
+}
+function showStamp(src){
+  const box = $("stampPrev"); box.textContent = ""; if (!src) return;
+  const im = document.createElement("img"); im.src = src;
+  im.style.cssText = "height:90px;margin-top:8px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px";
+  box.appendChild(im);
+}
+function fillSchoolForm(){
+  $("stName").value = school.name || ""; $("stYear").value = school.year || ""; $("stDir").value = school.director || "";
+  stampData = ""; showStamp(school.stamp);
+}
+function processStamp(file){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 420 / Math.max(im.width, im.height));
+      const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      const x = c.getContext("2d"); x.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+      for (let i = 0; i < p.length; i += 4) {
+        const m = Math.min(p[i], p[i+1], p[i+2]), a = Math.max(0, Math.min(1, (235 - m) / 85));
+        p[i+3] = Math.min(p[i+3], Math.round(a * 255));
+      }
+      x.putImageData(d, 0, 0); res(c.toDataURL("image/png"));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(); };
+    im.src = url;
+  });
+}
+$("btnStamp").onclick = () => $("stampFile").click();
+$("stampFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { stampData = await processStamp(f); showStamp(stampData); $("stErr").textContent = "اضغط «حفظ الإعداد» لتثبيت الختم."; }
+  catch { $("stErr").textContent = "تعذّر قراءة الصورة."; }
+};
+$("btnStSave").onclick = async () => {
+  try {
+    await setDoc(doc(db, "settings", "school"), {name:$("stName").value.trim(), year:$("stYear").value.trim(), director:$("stDir").value.trim(), stamp:stampData || school.stamp || ""});
+    await loadSchool(); fillSchoolForm(); $("stErr").textContent = ""; alert("تم حفظ الإعداد.");
+  } catch { $("stErr").textContent = "تعذّر الحفظ. تأكد من قواعد Firestore (مجموعة settings)."; }
+};
+function fillKc(){
+  const sel = $("kcStudent"), keep = sel.value; sel.textContent = "";
+  students.forEach(st => sel.add(new Option(st.name + " — " + className(st.classId), st.id)));
+  if (students.some(st => st.id === keep)) sel.value = keep;
+}
+function fillPk(){
+  const sel = $("pkStudent"), keep = sel.value; sel.textContent = "";
+  const m = new Map(); parentReports.forEach(r => m.set(r.studentId, r.studentName));
+  m.forEach((n, id) => sel.add(new Option(n, id)));
+  if (m.has(keep)) sel.value = keep;
+}
+$("btnKc").onclick = () => {
+  const st = students.find(x => x.id === $("kcStudent").value);
+  if (!st) return alert("اختر تلميذًا.");
+  showReport({name:st.name, cls:className(st.classId), birth:st.birth, reg:st.regNo}, $("kcTerm").value, allReports.filter(r => r.studentId === st.id));
+};
+$("btnPk").onclick = () => {
+  const id = $("pkStudent").value;
+  if (!id) return alert("لا توجد نتائج مسجّلة بعد.");
+  const recs = parentReports.filter(r => r.studentId === id);
+  showReport({name:recs[0].studentName, cls:(recs.find(r => r.className) || {}).className || ""}, $("pkTerm").value, recs);
+};
+function showReport(info, term, all){
+  const recs = all.filter(r => r.kind === "grade" && r.exam === term && typeof r.score === "number" && r.max > 0);
+  if (!recs.length) return alert("لا توجد نتائج مسجّلة لهذا الفصل.");
+  const by = {}; recs.forEach(r => (by[r.subject] = by[r.subject] || []).push(r));
+  const maxes = new Set(recs.map(r => r.max)), base = maxes.size === 1 ? [...maxes][0] : 10;
+  const grade = pct => pct >= 90 ? "ممتاز" : pct >= 80 ? "جيد جدًا" : pct >= 70 ? "جيد" : pct >= 60 ? "حسن" : pct >= 50 ? "مقبول" : "ضعيف";
+  const f = n => String(Math.round(n * 100) / 100);
+  let sum = 0, rows = "";
+  const subs = Object.keys(by);
+  subs.forEach(sub => {
+    const l = by[sub].slice().sort(byDate);
+    const avg = l.reduce((n, r) => n + r.score / r.max, 0) / l.length * base;
+    const note = (l.find(r => r.text) || {}).text || "";
+    sum += avg;
+    rows += "<tr><td>" + esc(sub) + "</td><td>" + l.length + "</td><td>" + f(avg) + " / " + base + "</td><td>" + grade(avg / base * 100) + "</td><td>" + esc(note) + "</td></tr>";
+  });
+  const total = sum / subs.length;
+  const line = [info.cls ? "<b>القسم:</b> " + esc(info.cls) : "", info.reg ? "<b>رقم التسجيل:</b> " + esc(info.reg) : "", info.birth ? "<b>تاريخ الميلاد:</b> " + esc(info.birth) : ""].filter(Boolean).join(" &nbsp;|&nbsp; ");
+  const sheet =
+    '<div style="text-align:center;line-height:1.8"><div style="font-weight:700">الجمهورية الجزائرية الديمقراطية الشعبية</div><div>وزارة التربية الوطنية</div>' +
+    '<div style="margin-top:6px;font-weight:700">' + esc(school.name || "") + '</div><div>' + (school.year ? "السنة الدراسية: " + esc(school.year) : "") + '</div>' +
+    '<h2 style="margin:14px 0 6px;font-size:1.4rem;color:#111">كشف النقاط — ' + esc(term) + '</h2></div>' +
+    '<div style="margin:10px 0;line-height:2"><b>الاسم واللقب:</b> ' + esc(info.name) + (line ? "<br>" + line : "") + '</div>' +
+    '<table style="width:100%;border-collapse:collapse;font-size:.95rem"><thead><tr style="background:#eef1ee"><th>المادة</th><th>عدد التقييمات</th><th>المعدل</th><th>التقدير</th><th>الملاحظة</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    '<div style="margin-top:14px;font-weight:700;font-size:1.05rem">المعدل العام: ' + f(total) + ' / ' + base + ' — ' + grade(total / base * 100) + '</div>' +
+    '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:26px"><div style="font-size:.85rem;color:#444">حُرّر بتاريخ: ' + today() + '</div>' +
+    '<div style="text-align:center;min-width:180px"><div>مدير المؤسسة</div><div style="font-weight:700">' + esc(school.director || "") + '</div>' +
+    (school.stamp ? '<img src="' + school.stamp + '" style="height:100px;max-width:200px;object-fit:contain">' : "") + '</div></div>';
+  const o = document.createElement("div"); o.id = "repOverlay";
+  o.style.cssText = "position:fixed;inset:0;background:#e9ecef;z-index:60;overflow:auto;padding:12px";
+  o.innerHTML = '<div class="noprint" style="display:flex;gap:8px;margin:0 auto 10px;max-width:760px"><button id="repPrint" class="main" style="flex:1">طباعة / حفظ PDF</button><button id="repClose" style="flex:1">إغلاق</button></div>' +
+    '<div id="sheet" style="background:#fff;color:#111;max-width:760px;margin:0 auto;padding:22px;border-radius:8px">' + sheet + '</div>';
+  document.body.appendChild(o);
+  $("repPrint").onclick = () => window.print();
+  $("repClose").onclick = () => o.remove();
+}
 
 /* الحسابات */
 function listUsers(myUid) {
