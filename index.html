@@ -1086,6 +1086,18 @@ $("btnPk").onclick = () => {
   const recs = parentReports.filter(r => r.studentId === id);
   showReport({name:recs[0].studentName, cls:(recs.find(r => r.className) || {}).className || ""}, $("pkTerm").value, recs);
 };
+async function sheetToPng(el){
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const clone = el.cloneNode(true);
+  clone.style.margin = "0"; clone.style.maxWidth = "none"; clone.style.width = w + "px"; clone.style.boxSizing = "border-box";
+  const xml = new XMLSerializer().serializeToString(clone);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" dir="rtl" lang="ar" style="font-family:Cairo,Tahoma,Arial,sans-serif">' + xml + '</div></foreignObject></svg>';
+  const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  await img.decode();
+  const k = 2, c = document.createElement("canvas"); c.width = w * k; c.height = h * k;
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.scale(k, k); x.drawImage(img, 0, 0);
+  return c.toDataURL("image/png");
+}
 function showReport(info, term, all){
   const recs = all.filter(r => r.kind === "grade" && r.exam === term && typeof r.score === "number" && r.max > 0);
   if (!recs.length) return alert("لا توجد نتائج مسجّلة لهذا الفصل.");
@@ -1093,6 +1105,7 @@ function showReport(info, term, all){
   const maxes = new Set(recs.map(r => r.max)), base = maxes.size === 1 ? [...maxes][0] : 10;
   const grade = pct => pct >= 90 ? "ممتاز" : pct >= 80 ? "جيد جدًا" : pct >= 70 ? "جيد" : pct >= 60 ? "حسن" : pct >= 50 ? "مقبول" : "ضعيف";
   const f = n => String(Math.round(n * 100) / 100);
+  const TD = ' style="border:1px solid #888;padding:6px 8px;text-align:center;color:#111;font-weight:inherit"';
   let sum = 0, rows = "";
   const subs = Object.keys(by);
   subs.forEach(sub => {
@@ -1100,7 +1113,7 @@ function showReport(info, term, all){
     const avg = l.reduce((n, r) => n + r.score / r.max, 0) / l.length * base;
     const note = (l.find(r => r.text) || {}).text || "";
     sum += avg;
-    rows += "<tr><td>" + esc(sub) + "</td><td>" + l.length + "</td><td>" + f(avg) + " / " + base + "</td><td>" + grade(avg / base * 100) + "</td><td>" + esc(note) + "</td></tr>";
+    rows += "<tr><td" + TD + ">" + esc(sub) + "</td><td" + TD + ">" + l.length + "</td><td" + TD + ">" + f(avg) + " / " + base + "</td><td" + TD + ">" + grade(avg / base * 100) + "</td><td" + TD + ">" + esc(note) + "</td></tr>";
   });
   const total = sum / subs.length;
   const line = [info.cls ? "<b>القسم:</b> " + esc(info.cls) : "", info.reg ? "<b>رقم التسجيل:</b> " + esc(info.reg) : "", info.birth ? "<b>تاريخ الميلاد:</b> " + esc(info.birth) : ""].filter(Boolean).join(" &nbsp;|&nbsp; ");
@@ -1109,17 +1122,25 @@ function showReport(info, term, all){
     '<div style="margin-top:6px;font-weight:700">' + esc(school.name || "") + '</div><div>' + (school.year ? "السنة الدراسية: " + esc(school.year) : "") + '</div>' +
     '<h2 style="margin:14px 0 6px;font-size:1.4rem;color:#111">كشف النقاط — ' + esc(term) + '</h2></div>' +
     '<div style="margin:10px 0;line-height:2"><b>الاسم واللقب:</b> ' + esc(info.name) + (line ? "<br>" + line : "") + '</div>' +
-    '<table style="width:100%;border-collapse:collapse;font-size:.95rem"><thead><tr style="background:#eef1ee"><th>المادة</th><th>عدد التقييمات</th><th>المعدل</th><th>التقدير</th><th>الملاحظة</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    '<table style="width:100%;border-collapse:collapse;font-size:.95rem"><thead><tr style="background:#eef1ee"><th' + TD + '>المادة</th><th' + TD + '>عدد التقييمات</th><th' + TD + '>المعدل</th><th' + TD + '>التقدير</th><th' + TD + '>الملاحظة</th></tr></thead><tbody>' + rows + '</tbody></table>' +
     '<div style="margin-top:14px;font-weight:700;font-size:1.05rem">المعدل العام: ' + f(total) + ' / ' + base + ' — ' + grade(total / base * 100) + '</div>' +
     '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:26px"><div style="font-size:.85rem;color:#444">حُرّر بتاريخ: ' + today() + '</div>' +
     '<div style="text-align:center;min-width:180px"><div>مدير المؤسسة</div><div style="font-weight:700">' + esc(school.director || "") + '</div>' +
     (school.stamp ? '<img src="' + school.stamp + '" style="height:100px;max-width:200px;object-fit:contain">' : "") + '</div></div>';
   const o = document.createElement("div"); o.id = "repOverlay";
   o.style.cssText = "position:fixed;inset:0;background:#e9ecef;z-index:60;overflow:auto;padding:12px";
-  o.innerHTML = '<div class="noprint" style="display:flex;gap:8px;margin:0 auto 10px;max-width:760px"><button id="repPrint" class="main" style="flex:1">طباعة / حفظ PDF</button><button id="repClose" style="flex:1">إغلاق</button></div>' +
+  o.innerHTML = '<div class="noprint" style="display:flex;gap:8px;margin:0 auto 10px;max-width:760px"><button id="repPng" class="main" style="flex:1 1 100%">حفظ كصورة</button><button id="repPrint" style="flex:1">طباعة / PDF</button><button id="repClose" style="flex:1">إغلاق</button></div>' +
+    '<p class="noprint" style="max-width:760px;margin:0 auto 10px;color:#555;font-size:.85rem;line-height:1.7">إن لم تعمل الطباعة في متصفحك فاضغط «حفظ كصورة»، أو افتح الموقع في متصفح Chrome.</p>' +
     '<div id="sheet" style="background:#fff;color:#111;max-width:760px;margin:0 auto;padding:22px;border-radius:8px">' + sheet + '</div>';
   document.body.appendChild(o);
   $("repPrint").onclick = () => window.print();
+  $("repPng").onclick = async () => {
+    try {
+      const url = await sheetToPng($("sheet"));
+      const a = document.createElement("a"); a.href = url; a.download = "report_card.png";
+      document.body.appendChild(a); a.click(); a.remove();
+    } catch { alert("تعذّر إنشاء الصورة في هذا المتصفح. جرّب Chrome أو التقط صورة للشاشة."); }
+  };
   $("repClose").onclick = () => o.remove();
 }
 
