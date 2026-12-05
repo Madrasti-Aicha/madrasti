@@ -92,6 +92,8 @@ textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10
       <label>التاريخ<input id="tcDate" type="date"></label>
       <p id="tcCount"></p>
       <div id="tcList"></div>
+      <h2 style="margin-top:18px">تنبيهات الغياب المتتالي</h2>
+      <div id="tcWarn"></div>
       <div id="rpForm" hidden style="margin-top:16px;border-top:1px solid var(--line);padding-top:8px">
         <h2 id="rpTitle">ملاحظة أو نتيجة</h2>
         <label>النوع
@@ -243,6 +245,15 @@ textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10
           <p id="abHint"></p>
           <div id="abMark"></div>
         </div>
+        <div class="card">
+          <h2>تنبيهات الغياب المتتالي</h2>
+          <div class="bar">
+            <select id="wnClass"></select>
+            <select id="wnMode"><option value="now">الجارية الآن</option><option value="all">كل ما في السجل (٧٥ يومًا)</option></select>
+          </div>
+          <p id="wnCount"></p>
+          <div id="wnList"></div>
+        </div>
       </div>
 
       <div id="tabReports" hidden>
@@ -336,7 +347,7 @@ $("btnLogin").onclick = async () => {
 };
 $("btnOut").onclick = () => signOut(auth);
 
-function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; }
+function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); }
 
 onAuthStateChanged(auth, async user => {
   stopAll();
@@ -350,7 +361,7 @@ onAuthStateChanged(auth, async user => {
       await setDoc(ref, {name:user.displayName||"", email:user.email, role, createdAt:serverTimestamp()});
       snap = await getDoc(ref);
     }
-    const role = snap.data().role;
+    const role = snap.data().role; curRole = role;
     $("who").textContent = user.displayName || user.email;
     const small = document.createElement("small");
     small.textContent = ROLES[role] || role;
@@ -375,6 +386,7 @@ function startAdmin(myUid){
   listUsers(myUid);
   $("abDate").value = today(); watchAbsence();
   loadSchool().then(fillSchoolForm);
+  watchStreaks();
   stops.push(onSnapshot(collection(db, "announcements"), snap => {
     allAnn = snap.docs.map(x => ({id:x.id, ...x.data()}));
     renderAdminAnn();
@@ -420,6 +432,10 @@ function fillClassSelects(){
   const rc = $("rpClass"), keepR = rc.value; rc.textContent = ""; rc.add(new Option("كل الأقسام", ""));
   classes.forEach(c => rc.add(new Option(c.name, c.id)));
   rc.value = classes.some(c => c.id === keepR) ? keepR : "";
+  const wc = $("wnClass"), keepW = wc.value; wc.textContent = ""; wc.add(new Option("كل الأقسام", ""));
+  classes.forEach(c => wc.add(new Option(c.name, c.id)));
+  wc.value = classes.some(c => c.id === keepW) ? keepW : "";
+  renderWarn();
   renderAllReports();
   renderAbsence();
   if (classes.some(c => c.id === keepC)) sel.value = keepC;
@@ -681,6 +697,7 @@ $("abClass").onchange = renderAbsence;
 function startTeacher(user){
   $("tcDate").value = today();
   listenAnn("teachers");
+  watchStreaks();
   listen("tT", query(collection(db, "teachers"), where("email", "==", (user.email || "").toLowerCase())), tsnap => {
     const t = tsnap.docs[0];
     if (!t) { $("tcMsg").textContent = "لم تسجّل الإدارة بريدك كمعلم بعد."; return; }
@@ -691,6 +708,7 @@ function startTeacher(user){
       myClasses.forEach(c => sel.add(new Option(c.name, c.id)));
       if (myClasses.some(c => c.id === keep)) sel.value = keep;
       $("tcMsg").textContent = myClasses.length ? "" : "لم تُسند إليك أقسام بعد.";
+      renderWarn();
       watchTeacher();
     });
   });
@@ -1143,6 +1161,79 @@ function showReport(info, term, all){
   };
   $("repClose").onclick = () => o.remove();
 }
+
+/* تنبيهات الغياب المتتالي */
+let recentAbs = [], noticeKeys = new Set(), curRole = "";
+const LBL = ["ثلاثة أيام", "أسبوعين", "شهر"], LVLC = ["#b8860b", "#d2691e", "#b3261e"];
+const dnum = iso => { const q = iso.split("-").map(Number); return Math.round(Date.UTC(q[0], q[1] - 1, q[2]) / 86400000); };
+const isoOf = n => new Date(n * 86400000).toISOString().slice(0, 10);
+const isSch = n => { const w = new Date(n * 86400000).getUTCDay(); return w !== 5 && w !== 6; };
+const nextSch = n => { do { n++; } while (!isSch(n)); return n; };
+const prevSch = n => { do { n--; } while (!isSch(n)); return n; };
+const clsName = id => (classes.find(c => c.id === id) || myClasses.find(c => c.id === id) || {}).name || "";
+function streaks(){
+  const by = {};
+  recentAbs.forEach(a => {
+    if (!a.date || !a.studentId) return;
+    (by[a.studentId] = by[a.studentId] || {name:a.studentName, classId:a.classId, parentEmail:a.parentEmail, days:new Set()}).days.add(dnum(a.date));
+  });
+  const tN = dnum(today()), lastSch = isSch(tN) ? tN : prevSch(tN), prevDay = prevSch(lastSch), out = [];
+  Object.keys(by).forEach(id => {
+    const st0 = by[id], days = [...st0.days].filter(isSch).sort((a, b) => a - b);
+    let st = null, prev = null, cnt = 0;
+    const push = () => {
+      if (st === null) return;
+      const span = prev - st + 1, lvl = span >= 30 ? 3 : span >= 14 ? 2 : cnt >= 3 ? 1 : 0;
+      if (lvl) out.push({studentId:id, name:st0.name, classId:st0.classId, parentEmail:st0.parentEmail, level:lvl, start:isoOf(st), end:isoOf(prev), days:cnt, ongoing:prev >= prevDay, key:id + "_" + lvl + "_" + isoOf(st)});
+    };
+    days.forEach(d => {
+      if (prev !== null && d === nextSch(prev)) { prev = d; cnt++; }
+      else { push(); st = d; prev = d; cnt = 1; }
+    });
+    push();
+  });
+  return out.sort((a, b) => b.level - a.level || b.days - a.days);
+}
+async function notify(x){
+  try {
+    await setDoc(doc(db, "reports", "notice_" + x.key), {studentId:x.studentId, studentName:x.name, classId:x.classId, className:clsName(x.classId), parentEmail:x.parentEmail || "", kind:"note", notice:true, noticeKey:x.key,
+      text:"إشعار: غياب متتالٍ لمدة " + LBL[x.level - 1] + " (من " + x.start + " إلى " + x.end + ")", date:today(), createdAt:serverTimestamp()});
+  } catch { alert("تعذّر تسجيل الإشعار."); }
+}
+function fillWarn(box, list){
+  box.textContent = "";
+  if (!list.length) return emptyP(box, "لا توجد تنبيهات.");
+  list.forEach(x => {
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = x.name;
+    const sm = document.createElement("small"); sm.textContent = [clsName(x.classId), "من " + x.start + " إلى " + x.end + " (" + x.days + " أيام دراسية)"].filter(Boolean).join(" | ");
+    const badge = document.createElement("span"); badge.textContent = "غياب متتالٍ: " + LBL[x.level - 1];
+    badge.style.cssText = "display:inline-block;margin-top:4px;padding:2px 10px;border-radius:999px;color:#fff;font-size:.8rem;background:" + LVLC[x.level - 1];
+    info.append(b, sm, badge); row.append(info);
+    const btn = document.createElement("button"); btn.className = "small";
+    if (noticeKeys.has(x.key)) { btn.textContent = "تم إشعار الولي ✓"; btn.disabled = true; }
+    else { btn.textContent = "تسجيل إشعار الولي"; btn.onclick = () => notify(x); }
+    row.append(btn); box.appendChild(row);
+  });
+}
+function renderWarn(){
+  const all = streaks();
+  if (curRole === "admin") {
+    const cf = $("wnClass").value, mode = $("wnMode").value;
+    const l = all.filter(x => (!cf || x.classId === cf) && (mode === "all" || x.ongoing));
+    $("wnCount").textContent = l.length + " تنبيه";
+    fillWarn($("wnList"), l);
+  } else if (curRole === "teacher") {
+    const ids = myClasses.map(c => c.id);
+    fillWarn($("tcWarn"), all.filter(x => x.ongoing && ids.includes(x.classId)));
+  }
+}
+function watchStreaks(){
+  listen("absR", query(collection(db, "attendance"), where("date", ">=", isoOf(dnum(today()) - 75))), snap => { recentAbs = snap.docs.map(x => x.data()); renderWarn(); });
+  listen("notices", query(collection(db, "reports"), where("notice", "==", true)), snap => { noticeKeys = new Set(snap.docs.map(x => x.data().noticeKey)); renderWarn(); });
+}
+$("wnClass").onchange = renderWarn; $("wnMode").onchange = renderWarn;
 
 /* الحسابات */
 function listUsers(myUid) {
