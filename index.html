@@ -1290,7 +1290,15 @@ function listUsers(myUid) {
       for (const k in ROLES) { const o = new Option(ROLES[k], k, false, k === u.role); sel.add(o); }
       sel.disabled = d.id === myUid;
       sel.onchange = () => updateDoc(doc(db, "users", d.id), {role: sel.value});
-      row.append(info, sel); box.appendChild(row);
+      const act = document.createElement("div"); act.className = "actions";
+      const del = document.createElement("button"); del.className = "small danger"; del.textContent = "حذف";
+      del.disabled = d.id === myUid;
+      del.onclick = async () => {
+        if (!confirm("حذف حساب «" + (u.name || u.email) + "» من التطبيق؟\nلن يتمكن من رؤية فضائه حتى يدخل من جديد، ولا تُحذف بيانات التلاميذ أو النتائج.")) return;
+        try { await deleteDoc(doc(db, "users", d.id)); } catch { $("adminErr").textContent = "تعذّر حذف الحساب."; }
+      };
+      act.append(sel, del);
+      row.append(info, act); box.appendChild(row);
     });
   }));
 }
