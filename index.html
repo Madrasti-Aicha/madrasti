@@ -307,7 +307,7 @@ textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10
       <div id="tabUsers" hidden>
         <div class="card">
           <h2>فضاء الإدارة: الحسابات</h2>
-          <p>حدّد صفة كل مستخدم. المستخدم الجديد يبدأ بصفة «قيد المراجعة».</p>
+          <p>من كان بريده مسجّلًا في ملف تلميذ (وليّ) أو في تبويب المعلمين يأخذ صفته تلقائيًا عند أول دخول. غير ذلك يبدأ «قيد المراجعة»، وتحدّد أنت صفته هنا.</p>
           <div id="users"></div>
         </div>
       </div>
@@ -347,7 +347,7 @@ $("btnLogin").onclick = async () => {
 };
 $("btnOut").onclick = () => signOut(auth);
 
-function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); }
+function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; }
 
 onAuthStateChanged(auth, async user => {
   stopAll();
@@ -357,11 +357,19 @@ onAuthStateChanged(auth, async user => {
     const ref = doc(db, "users", user.uid);
     let snap = await getDoc(ref);
     if (!snap.exists()) {
-      const role = user.email === OWNER ? "admin" : "pending";
-      await setDoc(ref, {name:user.displayName||"", email:user.email, role, createdAt:serverTimestamp()});
+      let role = user.email === OWNER ? "admin" : "pending";
+      if (role === "pending") role = await roleByEmail(user.email) || "pending";
+      const base = {name:user.displayName||"", email:user.email, createdAt:serverTimestamp()};
+      try { await setDoc(ref, {...base, role}); }
+      catch (e) { if (role === "pending") throw e; await setDoc(ref, {...base, role:"pending"}); }
       snap = await getDoc(ref);
     }
-    const role = snap.data().role; curRole = role;
+    let role = snap.data().role;
+    if (role === "pending") {
+      const r = await roleByEmail(user.email);
+      if (r) { try { await updateDoc(ref, {role:r}); role = r; } catch {} }
+    }
+    curRole = role;
     $("who").textContent = user.displayName || user.email;
     const small = document.createElement("small");
     small.textContent = ROLES[role] || role;
@@ -386,6 +394,10 @@ function startAdmin(myUid){
   listUsers(myUid);
   $("abDate").value = today(); watchAbsence();
   loadSchool().then(fillSchoolForm);
+  listen("emRoles", collection(db, "emailRoles"), snap => {
+    emailRolesMap = {}; snap.docs.forEach(d => { emailRolesMap[d.id] = d.data().role; });
+    emReady = true; scheduleSync();
+  });
   watchStreaks();
   stops.push(onSnapshot(collection(db, "announcements"), snap => {
     allAnn = snap.docs.map(x => ({id:x.id, ...x.data()}));
@@ -402,10 +414,11 @@ function startAdmin(myUid){
   stops.push(onSnapshot(collection(db, "students"), snap => {
     students = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
     renderStudents(); renderClasses(); renderAbsence(); fillKc();
+    stReady = true; scheduleSync();
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "teachers"), snap => {
     teachers = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
-    renderTeachers();
+    renderTeachers(); thReady = true; scheduleSync();
   }, rulesErr));
 }
 
@@ -1234,6 +1247,34 @@ function watchStreaks(){
   listen("notices", query(collection(db, "reports"), where("notice", "==", true)), snap => { noticeKeys = new Set(snap.docs.map(x => x.data().noticeKey)); renderWarn(); });
 }
 $("wnClass").onchange = renderWarn; $("wnMode").onchange = renderWarn;
+
+/* منح الصفة تلقائيًا حسب البريد */
+let emailRolesMap = {}, stReady = false, thReady = false, emReady = false, syncT = null;
+async function roleByEmail(email){
+  try {
+    const d = await getDoc(doc(db, "emailRoles", (email || "").toLowerCase()));
+    const r = d.exists() ? d.data().role : "";
+    return (r === "parent" || r === "teacher") ? r : "";
+  } catch { return ""; }
+}
+function scheduleSync(){ clearTimeout(syncT); syncT = setTimeout(syncEmailRoles, 1500); }
+async function syncEmailRoles(){
+  if (curRole !== "admin" || !stReady || !thReady || !emReady) return;
+  const want = {};
+  students.forEach(st => { const e = (st.parentEmail || "").toLowerCase(); if (e) want[e] = "parent"; });
+  teachers.forEach(t => { const e = (t.email || "").toLowerCase(); if (e) want[e] = "teacher"; });
+  const ops = [];
+  Object.keys(want).forEach(e => { if (emailRolesMap[e] !== want[e]) ops.push({set:e, role:want[e]}); });
+  Object.keys(emailRolesMap).forEach(e => { if (!want[e]) ops.push({del:e}); });
+  if (!ops.length) return;
+  try {
+    for (let i = 0; i < ops.length; i += 400) {
+      const b = writeBatch(db);
+      ops.slice(i, i + 400).forEach(o => o.del ? b.delete(doc(db, "emailRoles", o.del)) : b.set(doc(db, "emailRoles", o.set), {role:o.role}));
+      await b.commit();
+    }
+  } catch { $("adminErr").textContent = "تعذّر تحديث الصفات التلقائية. تأكد من قواعد Firestore (مجموعة emailRoles)."; }
+}
 
 /* الحسابات */
 function listUsers(myUid) {
