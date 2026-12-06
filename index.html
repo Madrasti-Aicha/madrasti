@@ -373,7 +373,7 @@ onAuthStateChanged(auth, async user => {
       const r = await roleByEmail(user.email);
       if (r) { try { await updateDoc(ref, {role:r}); role = r; } catch {} }
     }
-    curRole = role; curUser = user;
+    curRole = role;
     $("who").textContent = user.displayName || user.email;
     const small = document.createElement("small");
     small.textContent = ROLES[role] || role;
