@@ -339,6 +339,7 @@ const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestor
 const $ = id => document.getElementById(id);
 const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
 let stops = [], classes = [], students = [], teachers = [], editingId = null, editingTeacherId = null;
+let spaceMode = "main";
 let live = {}, absences = [], myClasses = [], tcStudents = [], tcAbs = [];
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
 function listen(key, q, cb){ if (live[key]) live[key](); live[key] = onSnapshot(q, cb, rulesErr); }
@@ -383,7 +384,14 @@ onAuthStateChanged(auth, async user => {
     if (role === "admin") startAdmin(user.uid);
     else if (role === "teacher") startTeacher(user);
     else if (role === "parent") startParent(user);
-    const bs = $("btnSwitch"); bs.hidden = true; bs.onclick = null;
+    const bs = $("btnSwitch"); bs.hidden = true; bs.onclick = null; spaceMode = "main";
+    $("spaceTabs").onclick = e => {
+      const sp = e.target.dataset && e.target.dataset.sp; if (!sp) return;
+      const cu = auth.currentUser; if (!cu) return;
+      spaceMode = sp;
+      showSpace(curRole, cu, sp === "parent" ? "parent" : "main");
+      [...$("spaceTabs").children].forEach(b => b.classList.toggle("on", b.dataset.sp === sp));
+    };
     if (role === "teacher" || role === "admin") {
       emailInfo(user.email).then(em => {
         if (!(em && (em.role === "parent" || em.alsoParent))) return;
