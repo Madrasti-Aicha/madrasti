@@ -397,7 +397,8 @@ onAuthStateChanged(auth, async user => {
     }
     show("app");
   } catch (e) {
-    $("err").textContent = "حدث خطأ في قراءة حسابك. تحقق من قواعد Firestore.";
+    console.error(e);
+    $("err").textContent = "حدث خطأ في قراءة حسابك (" + ((e && (e.code || e.message)) || "غير معروف") + "). تحقق من الاتصال ومن قواعد Firestore.";
     show("login"); signOut(auth);
   }
 });
