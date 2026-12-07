@@ -59,6 +59,30 @@ textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10
   #repOverlay .noprint{display:none!important}
   #sheet{max-width:none!important;padding:0!important}
 }
+
+/* ---- تصميم متناسق بالألوان ---- */
+body{font-size:18px;line-height:1.7}
+h1{font-size:2.4rem;color:var(--green)}
+h2{font-size:1.4rem;color:var(--ink)}
+p{font-size:1.05rem}
+label{font-size:1.1rem}
+input,select,textarea{font-size:1.05rem}
+button{font-size:1.05rem}
+button.small{font-size:1rem}
+.row b{font-size:1.15rem}
+.row small{font-size:1rem}
+.stat b{font-size:2.1rem}
+.stat span{font-size:1.05rem}
+.card{border-top:4px solid var(--green)}
+#tabs button,#spaceTabs button{
+  background:#fff;color:var(--c,var(--green));border:2px solid var(--c,var(--green));
+  font-weight:700;padding:10px 16px;border-radius:12px;box-shadow:0 2px 6px rgba(0,0,0,.06)}
+#tabs button.on,#spaceTabs button.on{background:var(--c,var(--green));color:#fff;border-color:var(--c,var(--green))}
+#tabs,#spaceTabs{gap:10px;flex-wrap:wrap;overflow-x:visible}
+.tabs button,.tabs button.on{white-space:nowrap}
+#tabs button:not(.on):hover{background:color-mix(in srgb,var(--c) 12%,#fff)}
+.main{box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.stat{border-top:4px solid var(--green)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -85,8 +109,8 @@ textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10
       <p>أنشأنا حسابك. بعد أن تحدّد الإدارة صفتك (معلم أو ولي) يظهر لك فضاؤك هنا.</p>
     </div>
     <div class="tabs" id="spaceTabs" hidden>
-      <button data-sp="teacher" class="on">فضاء المعلم</button>
-      <button data-sp="parent">فضاء الولي (أبنائي)</button>
+      <button data-sp="teacher" class="on" style="--c:#0d9488">👨‍🏫 فضاء المعلم</button>
+      <button data-sp="parent" style="--c:#2563eb">👪 فضاء الولي (أبنائي)</button>
     </div>
     <div class="card" id="annBox" hidden>
       <h2>الإعلانات</h2>
@@ -137,13 +161,13 @@ textarea{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10
 
     <div id="admin" hidden>
       <div class="tabs" id="tabs">
-        <button data-tab="tabStudents" class="on">التلاميذ</button>
-        <button data-tab="tabClasses">الأقسام</button>
-        <button data-tab="tabTeachers">المعلمون</button>
-        <button data-tab="tabAbsence">الغياب</button>
-        <button data-tab="tabReports">النتائج</button>
-        <button data-tab="tabAnn">الإعلانات</button>
-        <button data-tab="tabUsers">الحسابات</button>
+        <button data-tab="tabStudents" class="on" style="--c:#2563eb">🎒 التلاميذ</button>
+        <button data-tab="tabClasses" style="--c:#7c3aed">🏫 الأقسام</button>
+        <button data-tab="tabTeachers" style="--c:#0d9488">👨‍🏫 المعلمون</button>
+        <button data-tab="tabAbsence" style="--c:#dc2626">📋 الغياب</button>
+        <button data-tab="tabReports" style="--c:#ea580c">📝 النتائج</button>
+        <button data-tab="tabAnn" style="--c:#db2777">📢 الإعلانات</button>
+        <button data-tab="tabUsers" style="--c:#475569">👤 الحسابات</button>
       </div>
       <p class="err" id="adminErr"></p>
 
