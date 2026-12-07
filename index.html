@@ -451,6 +451,9 @@ onAuthStateChanged(auth, async user => {
 
 /* ---------- الإدارة ---------- */
 const byName = (a, b) => (a.name || "").localeCompare(b.name || "", "ar");
+const LEVELS = ["التحضيري","الاولي","الثانيه","الثالثه","الرابعه","الخامسه"];
+const levelRank = n => { const t = norm(n); const i = LEVELS.findIndex(l => t.includes(l)); return i < 0 ? 99 : i; };
+const byClass = (a, b) => levelRank(a.name) - levelRank(b.name) || (a.name || "").localeCompare(b.name || "", "ar");
 const rulesErr = () => { $("adminErr").textContent = "تعذّرت قراءة البيانات. أضف قواعد students وclasses وteachers في Firestore ثم أعد تحميل الصفحة."; };
 
 function startAdmin(myUid){
@@ -471,7 +474,7 @@ function startAdmin(myUid){
     renderAllReports();
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "classes"), snap => {
-    classes = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
+    classes = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byClass);
     renderClasses(); fillClassSelects(); renderStudents(); renderTeachers();
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "students"), snap => {
@@ -783,7 +786,7 @@ function startTeacher(user){
     if (!t) { $("tcMsg").textContent = "لم تسجّل الإدارة بريدك كمعلم بعد."; return; }
     const ids = t.data().classIds || [];
     listen("tC", collection(db, "classes"), csnap => {
-      myClasses = csnap.docs.map(d => ({id:d.id, ...d.data()})).filter(c => ids.includes(c.id)).sort(byName);
+      myClasses = csnap.docs.map(d => ({id:d.id, ...d.data()})).filter(c => ids.includes(c.id)).sort(byClass);
       const sel = $("tcClass"), keep = sel.value; sel.textContent = "";
       myClasses.forEach(c => sel.add(new Option(c.name, c.id)));
       if (myClasses.some(c => c.id === keep)) sel.value = keep;
