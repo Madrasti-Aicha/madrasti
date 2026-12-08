@@ -131,7 +131,7 @@ button.small{font-size:1rem}
           <select id="rpKind"><option value="grade">نتيجة</option><option value="note">ملاحظة</option></select>
         </label>
         <div id="rpGradeBox">
-          <label>المادة<select id="rpSubject"><option value="">— اختر المادة —</option><option value="اللغة العربية">اللغة العربية</option><option value="الرياضيات">الرياضيات</option><option value="التربية الإسلامية">التربية الإسلامية</option><option value="التربية المدنية">التربية المدنية</option><option value="التربية العلمية والتكنولوجية">التربية العلمية والتكنولوجية</option><option value="التاريخ">التاريخ</option><option value="الجغرافيا">الجغرافيا</option><option value="اللغة الفرنسية">اللغة الفرنسية</option><option value="اللغة الإنجليزية">اللغة الإنجليزية</option><option value="التربية التشكيلية">التربية التشكيلية</option><option value="التربية الموسيقية">التربية الموسيقية</option><option value="التربية البدنية والرياضية">التربية البدنية والرياضية</option><option value="__other">أخرى (اكتب)</option></select></label>
+          <label>المادة<select id="rpSubject"><option value="">— اختر المادة —</option><option value="اللغة العربية">اللغة العربية</option><option value="الرياضيات">الرياضيات</option><option value="التربية الإسلامية">التربية الإسلامية</option><option value="التربية المدنية">التربية المدنية</option><option value="التربية العلمية والتكنولوجية">التربية العلمية والتكنولوجية</option><option value="التاريخ">التاريخ</option><option value="الجغرافيا">الجغرافيا</option><option value="اللغة الفرنسية">اللغة الفرنسية</option><option value="اللغة الإنجليزية">اللغة الإنجليزية</option><option value="اللغة الأمازيغية">اللغة الأمازيغية</option><option value="التربية التشكيلية">التربية التشكيلية</option><option value="التربية الموسيقية">التربية الموسيقية</option><option value="التربية البدنية والرياضية">التربية البدنية والرياضية</option><option value="__other">أخرى (اكتب)</option></select></label>
           <input id="rpSubjectOther" placeholder="اكتب اسم المادة" autocomplete="off" hidden style="margin-top:8px">
           <label>الفصل<select id="rpExam"><option value="">— اختر الفصل —</option><option value="الفصل الأول">الفصل الأول</option><option value="الفصل الثاني">الفصل الثاني</option><option value="الفصل الثالث">الفصل الثالث</option></select></label>
           <label>العلامة<select id="rpScore"></select></label>
@@ -253,6 +253,7 @@ button.small{font-size:1rem}
           <label>الاسم واللقب<input id="tName" autocomplete="off"></label>
           <label>الهاتف<input id="tPhone" type="tel" autocomplete="off"></label>
           <label>البريد الإلكتروني لحساب جوجل<input id="tEmail" type="email" dir="ltr" autocomplete="off" placeholder="name@gmail.com"></label>
+          <label>المادة التي يدرّسها<select id="tSubject"><option value="">معلم القسم (كل المواد)</option><option value="اللغة الفرنسية">اللغة الفرنسية</option><option value="اللغة الإنجليزية">اللغة الإنجليزية</option><option value="اللغة الأمازيغية">اللغة الأمازيغية</option></select></label>
           <label>الأقسام المسندة إليه</label>
           <div class="checks" id="tClasses"></div>
           <p class="err" id="tFormErr"></p>
@@ -378,7 +379,7 @@ const $ = id => document.getElementById(id);
 const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
 let stops = [], classes = [], students = [], teachers = [], editingId = null, editingTeacherId = null;
 let spaceMode = "main";
-let live = {}, absences = [], myClasses = [], tcStudents = [], tcAbs = [];
+let live = {}, absences = [], myClasses = [], tcStudents = [], tcAbs = [], mySubject = "";
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
 function listen(key, q, cb){ if (live[key]) live[key](); live[key] = onSnapshot(q, cb, rulesErr); }
 
@@ -390,7 +391,7 @@ $("btnLogin").onclick = async () => {
 };
 $("btnOut").onclick = () => signOut(auth);
 
-function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
+function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; mySubject = ""; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
 
 onAuthStateChanged(auth, async user => {
   stopAll();
@@ -665,7 +666,7 @@ function renderTeachers(){
     const b = document.createElement("b"); b.textContent = t.name;
     const sm = document.createElement("small");
     const names = (t.classIds || []).map(id => (classes.find(c => c.id === id) || {}).name).filter(Boolean);
-    sm.textContent = [t.phone, t.email, names.length ? ("الأقسام: " + names.join("، ")) : "بدون أقسام"].filter(Boolean).join(" | ");
+    sm.textContent = [t.phone, t.email, t.subject ? ("المادة: " + t.subject) : "", names.length ? ("الأقسام: " + names.join("، ")) : "بدون أقسام"].filter(Boolean).join(" | ");
     info.append(b, sm);
     const act = document.createElement("div"); act.className = "actions";
     const ed = document.createElement("button"); ed.className = "small"; ed.textContent = "تعديل";
@@ -686,6 +687,7 @@ function openTeacherForm(t){
   $("tName").value = t ? t.name : "";
   $("tPhone").value = t ? (t.phone || "") : "";
   $("tEmail").value = t ? (t.email || "") : "";
+  $("tSubject").value = t ? (t.subject || "") : "";
   const box = $("tClasses"); box.textContent = "";
   if (!classes.length) {
     const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا توجد أقسام بعد."; box.appendChild(p);
@@ -713,7 +715,7 @@ $("btnTSave").onclick = async () => {
   if (email && !/^\S+@\S+\.\S+$/.test(email)) { $("tFormErr").textContent = "البريد الإلكتروني غير صحيح."; return; }
   if (email && teachers.some(t => t.email === email && t.id !== editingTeacherId)) { $("tFormErr").textContent = "هذا البريد مسجّل لمعلم آخر."; return; }
   const classIds = [...$("tClasses").querySelectorAll("input:checked")].map(i => i.value);
-  const data = {name, phone:$("tPhone").value.trim(), email, classIds};
+  const data = {name, phone:$("tPhone").value.trim(), email, classIds, subject:$("tSubject").value};
   try {
     if (editingTeacherId) await updateDoc(doc(db, "teachers", editingTeacherId), data);
     else await addDoc(collection(db, "teachers"), {...data, createdAt: serverTimestamp()});
@@ -785,6 +787,8 @@ function startTeacher(user){
     const t = tsnap.docs[0];
     if (!t) { $("tcMsg").textContent = "لم تسجّل الإدارة بريدك كمعلم بعد."; return; }
     const ids = t.data().classIds || [];
+    mySubject = t.data().subject || "";
+    $("teacher").querySelector("h2").textContent = mySubject ? ("فضاء المعلم: " + mySubject) : "فضاء المعلم: تسجيل الغياب";
     listen("tC", collection(db, "classes"), csnap => {
       myClasses = csnap.docs.map(d => ({id:d.id, ...d.data()})).filter(c => ids.includes(c.id)).sort(byClass);
       const sel = $("tcClass"), keep = sel.value; sel.textContent = "";
@@ -818,6 +822,7 @@ function renderTeacher(){
     const b = document.createElement("b"); b.textContent = s.name;
     info.append(b);
     const btn = document.createElement("button"); btn.className = abs ? "small danger" : "small"; btn.textContent = abs ? "غائب ✓" : "حاضر";
+    if (mySubject) { btn.disabled = true; btn.style.opacity = ".7"; }
     btn.onclick = async () => {
       const id = d + "_" + s.id;
       try {
@@ -865,7 +870,7 @@ let rpStudent = null, allReports = [];
 const byDate = (a, b) => (b.date || "").localeCompare(a.date || "");
 function repText(r){
   if (r.kind === "grade") return [(r.subject || "") + (r.exam ? " — " + r.exam : ""), r.score + " / " + r.max + (r.text ? " | " + r.text : "")];
-  return ["ملاحظة", r.text || ""];
+  return ["ملاحظة" + (r.subject ? " — " + r.subject : ""), r.text || ""];
 }
 function repRow(r, withName, onDel){
   const row = document.createElement("div"); row.className = "row";
@@ -886,6 +891,7 @@ function openReport(s){
   rpStudent = s;
   $("rpTitle").textContent = "ملاحظة أو نتيجة: " + s.name;
   $("rpKind").value = "grade"; $("rpSubject").value = ""; $("rpSubjectOther").value = ""; $("rpExam").value = ""; $("rpMax").value = "10"; fillScores(); $("rpText").value = ""; $("rpTextOther").value = ""; toggleOther();
+  $("rpSubject").disabled = !!mySubject; if (mySubject) { $("rpSubject").value = mySubject; toggleOther(); }
   $("rpErr").textContent = ""; $("rpGradeBox").hidden = false; $("rpForm").hidden = false;
   $("rpForm").scrollIntoView({behavior:"smooth", block:"start"});
   listen("rpS", query(collection(db, "reports"), where("studentId", "==", s.id)), snap => {
@@ -910,12 +916,12 @@ $("btnRpSave").onclick = async () => {
   const kind = $("rpKind").value, text = pick("rpText", "rpTextOther");
   const rec = {studentId:rpStudent.id, studentName:rpStudent.name, classId:rpStudent.classId, className:((myClasses.find(c => c.id === rpStudent.classId) || classes.find(c => c.id === rpStudent.classId) || {}).name) || "", parentEmail:rpStudent.parentEmail || "", kind, text, date:today(), createdAt:serverTimestamp()};
   if (kind === "grade") {
-    const score = parseFloat($("rpScore").value), max = parseFloat($("rpMax").value), subject = pick("rpSubject", "rpSubjectOther");
+    const score = parseFloat($("rpScore").value), max = parseFloat($("rpMax").value), subject = mySubject || pick("rpSubject", "rpSubjectOther");
     if (!subject) { $("rpErr").textContent = "اكتب المادة."; return; }
     if (!$("rpExam").value) { $("rpErr").textContent = "اختر الفصل."; return; }
     if (isNaN(score) || isNaN(max) || max <= 0 || score < 0 || score > max) { $("rpErr").textContent = "اختر العلامة."; return; }
     Object.assign(rec, {subject, exam:$("rpExam").value, score, max});
-  } else if (!text) { $("rpErr").textContent = "اكتب الملاحظة."; return; }
+  } else if (!text) { $("rpErr").textContent = "اكتب الملاحظة."; return; } else if (mySubject) rec.subject = mySubject;
   try {
     await addDoc(collection(db, "reports"), rec);
     $("rpErr").textContent = ""; $("rpScore").value = ""; $("rpText").value = ""; $("rpTextOther").value = ""; toggleOther();
