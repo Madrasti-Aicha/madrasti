@@ -167,6 +167,7 @@ button.small{font-size:1rem}
         <button data-tab="tabAbsence" style="--c:#dc2626">📋 الغياب</button>
         <button data-tab="tabReports" style="--c:#ea580c">📝 النتائج</button>
         <button data-tab="tabAnn" style="--c:#db2777">📢 الإعلانات</button>
+<button data-tab="tabStats" style="--c:#0891b2">📊 التقارير</button>
         <button data-tab="tabUsers" style="--c:#475569">👤 الحسابات</button>
       </div>
       <p class="err" id="adminErr"></p>
@@ -347,6 +348,18 @@ button.small{font-size:1rem}
         </div>
       </div>
 
+      <div id="tabStats" hidden>
+        <div class="card">
+          <h2>تقرير الغياب الشهري</h2>
+          <div class="bar">
+            <input id="rptMonth" type="month">
+            <select id="rptClass"></select>
+          </div>
+          <p id="rptSummary"></p>
+          <div id="rptList"></div>
+          <button id="rptCsv" class="small">تصدير CSV</button>
+        </div>
+      </div>
       <div id="tabUsers" hidden>
         <div class="card">
           <h2>فضاء الإدارة: الحسابات</h2>
@@ -492,11 +505,56 @@ function startAdmin(myUid){
 /* التبويبات */
 $("tabs").onclick = e => {
   const t = e.target.dataset.tab; if (!t) return;
-  ["tabStudents","tabClasses","tabTeachers","tabAbsence","tabReports","tabAnn","tabUsers"].forEach(id => $(id).hidden = id !== t);
+  ["tabStudents","tabClasses","tabTeachers","tabAbsence","tabReports","tabAnn","tabStats","tabUsers"].forEach(id => $(id).hidden = id !== t);
   [...$("tabs").children].forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  if (t === "tabStats") openRpt();
 };
 
 const className = id => (classes.find(c => c.id === id) || {}).name || "بدون قسم";
+
+/* تقرير الغياب الشهري */
+let rptData = [];
+function openRpt(){
+  const sel = $("rptClass"), keep = sel.value; sel.textContent = ""; sel.add(new Option("كل الأقسام", ""));
+  classes.forEach(c => sel.add(new Option(c.name, c.id))); sel.value = keep;
+  if (!$("rptMonth").value) $("rptMonth").value = today().slice(0, 7);
+  loadRpt();
+}
+async function loadRpt(){
+  const m = $("rptMonth").value; if (!m) return;
+  const y = +m.slice(0, 4), mo = +m.slice(5, 7);
+  const end = (mo === 12 ? (y + 1) + "-01" : y + "-" + String(mo + 1).padStart(2, "0")) + "-01";
+  $("rptSummary").textContent = "جارٍ التحميل…";
+  let snap;
+  try { snap = await getDocs(query(collection(db, "attendance"), where("date", ">=", m + "-01"), where("date", "<", end))); }
+  catch { $("rptSummary").textContent = "تعذّر تحميل التقرير. تأكد من الاتصال."; return; }
+  const cf = $("rptClass").value, by = {};
+  snap.docs.map(d => d.data()).filter(a => !cf || a.classId === cf).forEach(a => {
+    const k = a.studentId || a.studentName, r = by[k] || (by[k] = {name:a.studentName, cls:className(a.classId), days:0, just:0});
+    r.days++; if (a.justification) r.just++;
+  });
+  rptData = Object.values(by).sort((a, b) => b.days - a.days || (a.name || "").localeCompare(b.name || "", "ar"));
+  const total = rptData.reduce((n, r) => n + r.days, 0), just = rptData.reduce((n, r) => n + r.just, 0);
+  $("rptSummary").textContent = rptData.length ? (rptData.length + " تلميذ غائب، مجموع الغيابات " + total + " (مبرَّرة " + just + "، غير مبرَّرة " + (total - just) + ")") : "لا غياب مسجّل في هذا الشهر.";
+  const box = $("rptList"); box.textContent = "";
+  rptData.forEach(r => {
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div"), b = document.createElement("b"), sm = document.createElement("small");
+    b.textContent = r.name; sm.textContent = r.cls; info.append(b, sm);
+    const cnt = document.createElement("span"); cnt.textContent = r.days + " يوم" + (r.just ? " (مبرَّر " + r.just + ")" : "");
+    row.append(info, cnt); box.appendChild(row);
+  });
+}
+$("rptMonth").onchange = loadRpt; $("rptClass").onchange = loadRpt;
+$("rptCsv").onclick = () => {
+  if (!rptData.length) return alert("لا توجد بيانات للتصدير.");
+  const esc = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+  const rows = [["التلميذ", "القسم", "أيام الغياب", "المبرَّرة", "غير المبرَّرة"]].concat(rptData.map(r => [r.name, r.cls, r.days, r.just, r.days - r.just]));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\uFEFF" + rows.map(r => r.map(esc).join(",")).join("\r\n")], {type:"text/csv;charset=utf-8"}));
+  a.download = "غياب-" + $("rptMonth").value + ".csv";
+  document.body.appendChild(a); a.click(); a.remove();
+};
 
 /* الأقسام */
 function fillClassSelects(){
@@ -731,6 +789,22 @@ function watchAbsence(){
     renderAbsence();
   });
 }
+const REASONS = ["مرض","موعد طبي","ظرف عائلي","ظرف خاص","أخرى"];
+function justText(a){ const j = a && a.justification; return j ? ("مبرَّر: " + j.reason + (j.note ? " — " + j.note : "")) : ""; }
+function justLine(a){ const j = document.createElement("small"); j.style.display = "block"; j.style.color = "#1f7a5c"; j.textContent = justText(a); return j; }
+function openJustify(a, row, btn){
+  btn.hidden = true;
+  const f = document.createElement("div"); f.className = "row"; f.style.flexDirection = "column"; f.style.alignItems = "stretch"; f.style.gap = "8px";
+  const sel = document.createElement("select"); REASONS.forEach(r => { const o = document.createElement("option"); o.value = o.textContent = r; sel.appendChild(o); });
+  const note = document.createElement("input"); note.placeholder = "ملاحظة (اختياري)"; note.maxLength = 120;
+  const msg = document.createElement("small"); msg.style.color = "#b3261e";
+  const save = document.createElement("button"); save.textContent = "حفظ التبرير";
+  const cancel = document.createElement("button"); cancel.className = "small"; cancel.textContent = "إلغاء";
+  cancel.onclick = () => { f.remove(); btn.hidden = false; };
+  save.onclick = async () => { try { await updateDoc(doc(db, "attendance", a.id), {justification:{reason:sel.value, note:note.value.trim(), at:serverTimestamp()}}); } catch { msg.textContent = "تعذّر الحفظ. تأكد من الاتصال."; } };
+  const acts = document.createElement("div"); acts.className = "actions"; acts.append(save, cancel);
+  f.append(sel, note, acts, msg); row.after(f);
+}
 function renderAbsence(){
   const cf = $("abClass").value, list = absences.filter(a => !cf || a.classId === cf);
   renderMark(cf);
@@ -743,6 +817,7 @@ function renderAbsence(){
     const b = document.createElement("b"); b.textContent = a.studentName;
     const sm = document.createElement("small"); sm.textContent = className(a.classId);
     info.append(b, sm);
+    if (a.justification) info.append(justLine(a));
     const del = document.createElement("button"); del.className = "small danger"; del.textContent = "إلغاء الغياب";
     del.onclick = async () => { try { await deleteDoc(doc(db, "attendance", a.id)); } catch { $("adminErr").textContent = "تعذّر الإلغاء."; } };
     row.append(info, del); box.appendChild(row);
@@ -816,11 +891,12 @@ function renderTeacher(){
   $("tcCount").textContent = tcStudents.length ? (n + " غائب من " + tcStudents.length) : "";
   if (!tcStudents.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا يوجد تلاميذ في هذا القسم بعد."; box.appendChild(p); return; }
   tcStudents.forEach(s => {
-    const abs = tcAbs.some(a => a.studentId === s.id);
+    const abs = tcAbs.some(a => a.studentId === s.id), ab = tcAbs.find(a => a.studentId === s.id);
     const row = document.createElement("div"); row.className = "row";
     const info = document.createElement("div");
     const b = document.createElement("b"); b.textContent = s.name;
     info.append(b);
+    if (ab && ab.justification) info.append(justLine(ab));
     const btn = document.createElement("button"); btn.className = abs ? "small danger" : "small"; btn.textContent = abs ? "غائب ✓" : "حاضر";
     if (mySubject) { btn.disabled = true; btn.style.opacity = ".7"; }
     btn.onclick = async () => {
@@ -845,7 +921,7 @@ function startParent(user){
   listenAnn("parents");
   loadSchool();
   listen("pA", query(collection(db, "attendance"), where("parentEmail", "==", (user.email || "").toLowerCase())), snap => {
-    const list = snap.docs.map(x => x.data()).sort((a, b) => b.date.localeCompare(a.date));
+    const list = snap.docs.map(x => ({id:x.id, ...x.data()})).sort((a, b) => b.date.localeCompare(a.date));
     const box = $("pList"); box.textContent = "";
     if (!list.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا غياب مسجّل لأبنائك."; box.appendChild(p); return; }
     list.forEach(a => {
@@ -853,7 +929,10 @@ function startParent(user){
       const info = document.createElement("div");
       const b = document.createElement("b"); b.textContent = a.studentName;
       const sm = document.createElement("small"); sm.textContent = "غائب يوم " + a.date;
-      info.append(b, sm); row.append(info); box.appendChild(row);
+      info.append(b, sm); row.append(info);
+      if (a.justification) info.append(justLine(a));
+      else { const jb = document.createElement("button"); jb.className = "small"; jb.textContent = "تبرير الغياب"; jb.onclick = () => openJustify(a, row, jb); row.append(jb); }
+      box.appendChild(row);
     });
   });
   listen("pR", query(collection(db, "reports"), where("parentEmail", "==", (user.email || "").toLowerCase())), snap => {
