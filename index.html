@@ -820,7 +820,9 @@ function renderAbsence(){
     if (a.justification) info.append(justLine(a));
     const del = document.createElement("button"); del.className = "small danger"; del.textContent = "إلغاء الغياب";
     del.onclick = async () => { try { await deleteDoc(doc(db, "attendance", a.id)); } catch { $("adminErr").textContent = "تعذّر الإلغاء."; } };
-    row.append(info, del); box.appendChild(row);
+    const acts = document.createElement("div"); acts.className = "actions";
+    if (!a.justification) { const jb = document.createElement("button"); jb.className = "small"; jb.textContent = "تبرير"; jb.onclick = () => openJustify(a, row, jb); acts.append(jb); }
+    acts.append(del); row.append(info, acts); box.appendChild(row);
   });
 }
 function renderMark(cf){
@@ -910,7 +912,9 @@ function renderTeacher(){
     const act = document.createElement("div"); act.className = "actions";
     const rb = document.createElement("button"); rb.className = "small"; rb.textContent = "ملاحظة / نتيجة";
     rb.onclick = () => openReport(s);
-    act.append(rb, btn); row.append(info, act); box.appendChild(row);
+    act.append(rb, btn);
+    if (ab && !ab.justification && !mySubject) { const jb = document.createElement("button"); jb.className = "small"; jb.textContent = "تبرير"; jb.onclick = () => openJustify(ab, row, jb); act.append(jb); }
+    row.append(info, act); box.appendChild(row);
   });
 }
 $("tcClass").onchange = watchTeacher;
