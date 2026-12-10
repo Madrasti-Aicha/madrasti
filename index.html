@@ -168,6 +168,7 @@ button.small{font-size:1rem}
         <button data-tab="tabReports" style="--c:#ea580c">📝 النتائج</button>
         <button data-tab="tabAnn" style="--c:#db2777">📢 الإعلانات</button>
 <button data-tab="tabStats" style="--c:#0891b2">📊 التقارير</button>
+<button data-tab="tabInc" style="--c:#b45309">🚑 الحوادث والخروج</button>
         <button data-tab="tabUsers" style="--c:#475569">👤 الحسابات</button>
       </div>
       <p class="err" id="adminErr"></p>
@@ -360,6 +361,41 @@ button.small{font-size:1rem}
           <button id="rptCsv" class="small">تصدير CSV</button>
         </div>
       </div>
+      <div id="tabInc" hidden>
+        <div class="card">
+          <h2>خروج استثنائي (مرض أو طارئ)</h2>
+          <label>القسم<select id="exCls"></select></label>
+          <label>التلميذ<select id="exStu"></select></label>
+          <label>وقت الخروج<input id="exTime" type="time"></label>
+          <label>السبب<select id="exWhy"><option>مرض</option><option>إصابة</option><option>طارئ عائلي</option><option>أخرى</option></select></label>
+          <label>إبلاغ الولي<select id="exHow"><option value="called">تم استدعاء الولي ليأخذ ابنه</option><option value="informed">أُبلغ الولي هاتفياً بخروج ابنه</option><option value="none">لم يُتصل بالولي بعد</option></select></label>
+          <label>من استلم التلميذ (اختياري)<input id="exWho" placeholder="اسم الولي أو من ينوب عنه"></label>
+          <label>ملاحظة (اختياري)<textarea id="exNote" rows="2"></textarea></label>
+          <p id="exErr" style="color:#b3261e"></p>
+          <button id="exSave">حفظ وإشعار الولي</button>
+        </div>
+        <div class="card">
+          <h2>حادث مدرسي</h2>
+          <label>القسم<select id="inCls"></select></label>
+          <label>التلميذ المعني<select id="inStu"></select></label>
+          <label>التاريخ<input id="inDate" type="date"></label>
+          <label>وقت الحادث<input id="inTime" type="time"></label>
+          <label>المكان<select id="inPlace"><option>الساحة</option><option>القسم</option><option>المدخل</option><option>دورة المياه</option><option>قاعة الرياضة</option><option>أخرى</option></select></label>
+          <label>ما حدث بالتفصيل<textarea id="inDesc" rows="4"></textarea></label>
+          <label>تلاميذ آخرون أو شهود (لا يظهر للولي)<input id="inOthers"></label>
+          <label>الإصابة أو الضرر (إن وجد)<textarea id="inHurt" rows="2"></textarea></label>
+          <label>الإسعافات المقدَّمة<textarea id="inAid" rows="2"></textarea></label>
+          <label>النقل إلى المستشفى<select id="inHosp"><option value="لا">لا</option><option value="نعم، نُقل إلى المستشفى">نعم، نُقل إلى المستشفى</option><option value="نعم، نُقل مع الولي">نعم، نُقل مع الولي</option></select></label>
+          <label>إبلاغ الولي<select id="inPar"><option value="لم يُبلَّغ بعد">لم يُبلَّغ بعد</option><option value="أُبلغ هاتفياً">أُبلغ هاتفياً</option><option value="حضر الولي">حضر الولي</option></select></label>
+          <label>وقت إبلاغ الولي (إن تم)<input id="inParTime" type="time"></label>
+          <p id="inErr" style="color:#b3261e"></p>
+          <button id="inSave">حفظ الحادث وإشعار الولي</button>
+        </div>
+        <div class="card">
+          <h2>سجل الحوادث والخروج</h2>
+          <div id="incLog"></div>
+        </div>
+      </div>
       <div id="tabUsers" hidden>
         <div class="card">
           <h2>فضاء الإدارة: الحسابات</h2>
@@ -505,9 +541,10 @@ function startAdmin(myUid){
 /* التبويبات */
 $("tabs").onclick = e => {
   const t = e.target.dataset.tab; if (!t) return;
-  ["tabStudents","tabClasses","tabTeachers","tabAbsence","tabReports","tabAnn","tabStats","tabUsers"].forEach(id => $(id).hidden = id !== t);
+  ["tabStudents","tabClasses","tabTeachers","tabAbsence","tabReports","tabAnn","tabStats","tabInc","tabUsers"].forEach(id => $(id).hidden = id !== t);
   [...$("tabs").children].forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   if (t === "tabStats") openRpt();
+  if (t === "tabInc") openInc();
 };
 
 const className = id => (classes.find(c => c.id === id) || {}).name || "بدون قسم";
@@ -545,6 +582,70 @@ async function loadRpt(){
     row.append(info, cnt); box.appendChild(row);
   });
 }
+
+/* الحوادث والخروج الاستثنائي */
+const nowTime = () => new Date().toTimeString().slice(0, 5);
+function fillIncSel(c, st){
+  const cs = $(c), keep = cs.value; cs.textContent = ""; cs.add(new Option("— اختر القسم —", ""));
+  classes.forEach(x => cs.add(new Option(x.name, x.id))); cs.value = keep;
+  const fill = () => { const ss = $(st); ss.textContent = ""; ss.add(new Option("— اختر التلميذ —", "")); students.filter(x => x.classId === cs.value).forEach(x => ss.add(new Option(x.name, x.id))); };
+  cs.onchange = fill; fill();
+}
+function openInc(){
+  fillIncSel("exCls", "exStu"); fillIncSel("inCls", "inStu");
+  if (!$("exTime").value) $("exTime").value = nowTime();
+  if (!$("inTime").value) $("inTime").value = nowTime();
+  if (!$("inDate").value) $("inDate").value = today();
+  loadIncLog();
+}
+const wr = () => (auth.currentUser && auth.currentUser.displayName) || "الإدارة";
+async function saveSpecial(type, sid, text, extra, errId, btn){
+  const err = $(errId); err.textContent = "";
+  const st = students.find(x => x.id === sid);
+  if (!st) { err.textContent = "اختر التلميذ."; return false; }
+  btn.disabled = true;
+  try {
+    await setDoc(doc(collection(db, "reports")), Object.assign({studentId:st.id, studentName:st.name, classId:st.classId, className:className(st.classId), parentEmail:st.parentEmail || "", kind:"note", special:true, type:type, text:text, by:wr(), createdAt:serverTimestamp()}, extra));
+  } catch { err.textContent = "تعذّر الحفظ. تأكد من الاتصال والصلاحيات."; btn.disabled = false; return false; }
+  btn.disabled = false; return true;
+}
+$("exSave").onclick = async () => {
+  const how = {called:"تم استدعاء الولي ليأخذ ابنه", informed:"أُبلغ الولي هاتفياً بخروج ابنه", none:"لم يُتصل بالولي بعد"}[$("exHow").value];
+  const time = $("exTime").value || nowTime(), who = $("exWho").value.trim(), note = $("exNote").value.trim();
+  const text = "خروج استثنائي — خرج التلميذ من المدرسة الساعة " + time + " بسبب: " + $("exWhy").value + ". " + how + "." + (who ? " استلمه: " + who + "." : "") + (note ? " " + note : "");
+  const ok = await saveSpecial("exit", $("exStu").value, text, {date:today(), time:time, reason:$("exWhy").value, how:$("exHow").value, receivedBy:who}, "exErr", $("exSave"));
+  if (ok) { $("exWho").value = ""; $("exNote").value = ""; $("exErr").textContent = "تم الحفظ وأُشعر الولي ✓"; loadIncLog(); }
+};
+$("inSave").onclick = async () => {
+  const desc = $("inDesc").value.trim();
+  if (!desc) { $("inErr").textContent = "اكتب ما حدث بالتفصيل."; return; }
+  const place = $("inPlace").value, hurt = $("inHurt").value.trim(), aid = $("inAid").value.trim(), hosp = $("inHosp").value, par = $("inPar").value, pt = $("inParTime").value;
+  const time = $("inTime").value || nowTime(), date = $("inDate").value || today();
+  const text = "حادث مدرسي — " + date + " الساعة " + time + " في: " + place + ". ما حدث: " + desc + (hurt ? " الإصابة: " + hurt + "." : "") + (aid ? " الإسعافات: " + aid + "." : "") + (hosp !== "لا" ? " " + hosp + "." : "") + " إبلاغ الولي: " + par + (pt ? " (الساعة " + pt + ")" : "") + ".";
+  const ok = await saveSpecial("incident", $("inStu").value, text, {date:date, time:time, place:place, desc:desc, others:$("inOthers").value.trim(), hurt:hurt, aid:aid, hospital:hosp, parentStatus:par, parentTime:pt}, "inErr", $("inSave"));
+  if (ok) { ["inDesc","inOthers","inHurt","inAid","inParTime"].forEach(i => $(i).value = ""); $("inErr").textContent = "تم حفظ الحادث وأُشعر الولي ✓"; loadIncLog(); }
+};
+async function loadIncLog(){
+  const box = $("incLog"); box.textContent = "جارٍ التحميل…";
+  let snap;
+  try { snap = await getDocs(query(collection(db, "reports"), where("special", "==", true))); }
+  catch { box.textContent = "تعذّر تحميل السجل."; return; }
+  const rows = snap.docs.map(d => ({id:d.id, ...d.data()})).sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+  box.textContent = "";
+  if (!rows.length) { box.textContent = "لا يوجد شيء مسجّل بعد."; return; }
+  rows.forEach(r => {
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div"), b = document.createElement("b"), sm = document.createElement("small");
+    b.textContent = (r.type === "incident" ? "🚑 حادث — " : "🏥 خروج — ") + r.studentName;
+    sm.style.display = "block"; sm.textContent = (r.date || "") + " " + (r.time || "") + " · " + (r.className || "");
+    const tx = document.createElement("small"); tx.style.display = "block"; tx.textContent = r.text || "";
+    info.append(b, sm, tx);
+    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "حذف";
+    del.onclick = async () => { if (!confirm("حذف هذا السجل؟")) return; try { await deleteDoc(doc(db, "reports", r.id)); loadIncLog(); } catch { alert("تعذّر الحذف."); } };
+    row.append(info, del); box.appendChild(row);
+  });
+}
+
 $("rptMonth").onchange = loadRpt; $("rptClass").onchange = loadRpt;
 $("rptCsv").onclick = () => {
   if (!rptData.length) return alert("لا توجد بيانات للتصدير.");
@@ -953,7 +1054,7 @@ let rpStudent = null, allReports = [];
 const byDate = (a, b) => (b.date || "").localeCompare(a.date || "");
 function repText(r){
   if (r.kind === "grade") return [(r.subject || "") + (r.exam ? " — " + r.exam : ""), r.score + " / " + r.max + (r.text ? " | " + r.text : "")];
-  return ["ملاحظة" + (r.subject ? " — " + r.subject : ""), r.text || ""];
+  return [r.type === "incident" ? "🚑 حادث مدرسي" : r.type === "exit" ? "🏥 خروج استثنائي" : "ملاحظة" + (r.subject ? " — " + r.subject : ""), r.text || ""];
 }
 function repRow(r, withName, onDel){
   const row = document.createElement("div"); row.className = "row";
