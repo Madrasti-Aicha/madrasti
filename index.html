@@ -161,7 +161,8 @@ button.small{font-size:1rem}
 
     <div id="admin" hidden>
       <div class="tabs" id="tabs">
-        <button data-tab="tabStudents" class="on" style="--c:#2563eb">🎒 التلاميذ</button>
+        <button data-tab="tabDash" style="--c:#0f766e">🏠 اللوحة</button>
+<button data-tab="tabStudents" class="on" style="--c:#2563eb">🎒 التلاميذ</button>
         <button data-tab="tabClasses" style="--c:#7c3aed">🏫 الأقسام</button>
         <button data-tab="tabTeachers" style="--c:#0d9488">👨‍🏫 المعلمون</button>
         <button data-tab="tabAbsence" style="--c:#dc2626">📋 الغياب</button>
@@ -349,6 +350,18 @@ button.small{font-size:1rem}
         </div>
       </div>
 
+      <div id="tabDash" hidden>
+        <div class="card">
+          <h2>لوحة اليوم</h2>
+          <p id="dsDate"></p>
+          <div class="stats">
+            <div class="stat"><b id="dsTotal">0</b><span>كل التلاميذ</span></div>
+            <div class="stat"><b id="dsAbs">0</b><span>غائبون اليوم</span></div>
+            <div class="stat"><b id="dsRate">0</b><span>نسبة الحضور</span></div>
+          </div>
+        </div>
+        <div class="card" id="dashBox"></div>
+      </div>
       <div id="tabStats" hidden>
         <div class="card">
           <h2>تقرير الغياب الشهري</h2>
@@ -541,8 +554,9 @@ function startAdmin(myUid){
 /* التبويبات */
 $("tabs").onclick = e => {
   const t = e.target.dataset.tab; if (!t) return;
-  ["tabStudents","tabClasses","tabTeachers","tabAbsence","tabReports","tabAnn","tabStats","tabInc","tabUsers"].forEach(id => $(id).hidden = id !== t);
+  ["tabDash","tabStudents","tabClasses","tabTeachers","tabAbsence","tabReports","tabAnn","tabStats","tabInc","tabUsers"].forEach(id => $(id).hidden = id !== t);
   [...$("tabs").children].forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  if (t === "tabDash") renderDash();
   if (t === "tabStats") openRpt();
   if (t === "tabInc") openInc();
 };
@@ -1467,6 +1481,48 @@ function streaks(){
   });
   return out.sort((a, b) => b.level - a.level || b.days - a.days);
 }
+/* لوحة متابعة الإدارة اليومية (قراءة فقط) */
+function renderDash(){
+  const box = $("dashBox"); if (!box) return;
+  const t = today(), school = isSch(dnum(t));
+  const abs = recentAbs.filter(a => a.date === t && a.studentId);
+  const by = {}; abs.forEach(a => (by[a.classId] = by[a.classId] || []).push(a.studentName));
+  const total = students.length, nAbs = new Set(abs.map(a => a.studentId)).size;
+  $("dsDate").textContent = new Date().toLocaleDateString("ar-DZ", {weekday:"long", day:"numeric", month:"long", year:"numeric"}) + (school ? "" : " — عطلة أسبوعية");
+  $("dsTotal").textContent = total;
+  $("dsAbs").textContent = school ? nAbs : "—";
+  $("dsRate").textContent = school && total ? Math.round((total - nAbs) * 100 / total) + "%" : "—";
+  box.textContent = "";
+  const head = (txt, hint) => {
+    const h = document.createElement("h2"); h.style.marginTop = "18px"; h.textContent = txt; box.appendChild(h);
+    if (hint) { const p = document.createElement("p"); p.textContent = hint; box.appendChild(p); }
+  };
+  const row = (title, sub, side, color) => {
+    const r = document.createElement("div"); r.className = "row";
+    const info = document.createElement("div"), b = document.createElement("b"); b.textContent = title; info.appendChild(b);
+    if (sub) { const sm = document.createElement("small"); sm.textContent = sub; info.appendChild(sm); }
+    r.appendChild(info);
+    if (side) { const sp = document.createElement("span"); sp.textContent = side; if (color) sp.style.color = color; r.appendChild(sp); }
+    box.appendChild(r);
+  };
+  if (!school) { head("اليوم عطلة أسبوعية", "لا يُسجَّل الغياب في أيام العطلة."); }
+  else {
+    head("غياب اليوم لكل قسم");
+    if (!classes.length) row("لا توجد أقسام بعد", "", "");
+    classes.forEach(c => {
+      const names = by[c.id] || [], size = students.filter(s => s.classId === c.id).length;
+      row(c.name, names.join("، "), names.length + " غائب من " + size, names.length ? "#b3261e" : "");
+    });
+    head("أقسام بلا غياب مسجّل اليوم", "قد يعني ذلك أنه لا غائب، أو أن المعلم لم يسجّل بعد. تواصل مع معلم القسم للتأكد.");
+    const none = classes.filter(c => !(by[c.id] || []).length);
+    if (!none.length) row("كل الأقسام فيها غياب مسجّل", "", "");
+    none.forEach(c => row(c.name, "المعلم: " + (teachers.filter(x => (x.classIds || []).includes(c.id) && !x.subject).map(x => x.name).join("، ") || "غير محدد"), ""));
+  }
+  head("الغياب المتكرر الجاري");
+  const st = streaks().filter(x => x.ongoing);
+  if (!st.length) row("لا يوجد غياب متكرر جارٍ", "", "");
+  st.slice(0, 15).forEach(x => row(x.name, clsName(x.classId) + " — منذ " + x.start, "غياب متتالٍ: " + LBL[x.level - 1], LVLC[x.level - 1]));
+}
 async function notify(x){
   try {
     await setDoc(doc(db, "reports", "notice_" + x.key), {studentId:x.studentId, studentName:x.name, classId:x.classId, className:clsName(x.classId), parentEmail:x.parentEmail || "", kind:"note", notice:true, noticeKey:x.key,
@@ -1503,7 +1559,7 @@ function renderWarn(){
   }
 }
 function watchStreaks(){
-  listen("absR", query(collection(db, "attendance"), where("date", ">=", isoOf(dnum(today()) - 75))), snap => { recentAbs = snap.docs.map(x => x.data()); renderWarn(); });
+  listen("absR", query(collection(db, "attendance"), where("date", ">=", isoOf(dnum(today()) - 75))), snap => { recentAbs = snap.docs.map(x => x.data()); renderWarn(); if (curRole === "admin") renderDash(); });
   listen("notices", query(collection(db, "reports"), where("notice", "==", true)), snap => { noticeKeys = new Set(snap.docs.map(x => x.data().noticeKey)); renderWarn(); });
 }
 $("wnClass").onchange = renderWarn; $("wnMode").onchange = renderWarn;
