@@ -133,6 +133,7 @@ button.small{font-size:1rem}
         <label>الوقت<input id="tcTime" type="time"></label>
         <label>التفاصيل<textarea id="tcDetails" rows="3"></textarea></label>
         <p class="err" id="tcCaseErr"></p>
+        <p class="err" id="tcCaseOff" hidden></p>
         <button class="main" id="tcCaseSave">إرسال للإدارة</button>
         <button class="small" id="tcCaseCancel">إغلاق</button>
       </div>
@@ -410,6 +411,7 @@ button.small{font-size:1rem}
           <label>من استلم التلميذ (اختياري)<input id="exWho" placeholder="اسم الولي أو من ينوب عنه"></label>
           <label>ملاحظة (اختياري)<textarea id="exNote" rows="2"></textarea></label>
           <p id="exErr" style="color:#b3261e"></p>
+          <p class="err" id="exOff" hidden></p>
           <button id="exSave">حفظ (قيد المراجعة)</button>
         </div>
         <div class="card">
@@ -427,6 +429,7 @@ button.small{font-size:1rem}
           <label>إبلاغ الولي<select id="inPar"><option value="لم يُبلَّغ بعد">لم يُبلَّغ بعد</option><option value="أُبلغ هاتفياً">أُبلغ هاتفياً</option><option value="حضر الولي">حضر الولي</option></select></label>
           <label>وقت إبلاغ الولي (إن تم)<input id="inParTime" type="time"></label>
           <p id="inErr" style="color:#b3261e"></p>
+          <p class="err" id="inOff" hidden></p>
           <button id="inSave">حفظ الحادث (قيد المراجعة)</button>
         </div>
         <div class="card">
@@ -637,6 +640,7 @@ function openInc(){
   if (!$("exTime").value) $("exTime").value = nowTime();
   if (!$("inTime").value) $("inTime").value = nowTime();
   if (!$("inDate").value) $("inDate").value = today();
+  updateOffUI();
   loadIncLog();
 }
 const wr = () => (auth.currentUser && auth.currentUser.displayName) || "الإدارة";
@@ -644,6 +648,7 @@ async function saveSpecial(type, sid, text, extra, errId, btn){
   const err = $(errId); err.textContent = "";
   const st = students.find(x => x.id === sid);
   if (!st) { err.textContent = "اختر التلميذ."; return false; }
+  if (offDay(extra.date)) { err.textContent = offMsg(extra.date); updateOffUI(); return false; }
   btn.disabled = true;
   try {
     await addCase(type, st, text, extra, "admin", "");
@@ -1523,7 +1528,16 @@ function streaks(){
 let cases = [], caseDrafts = {}, caseStudent = null;
 const CASE_TYPES = {incident:"🚑 حادث", exit:"🏥 خروج استثنائي"};
 const CASE_STATUS = {pending:["🟠 قيد المراجعة","#b8860b"], approved:["🟢 معتمد","#1f7a5c"], rejected:["🔴 مرفوض","#b3261e"]};
+function offMsg(d){ return "⛔ " + (holidays[d] ? "عطلة رسمية" : "عطلة أسبوعية") + " (" + d + "): لا يمكن تسجيل حادث أو خروج استثنائي."; }
+function updateOffUI(){
+  [["exSave", "exOff", today()], ["inSave", "inOff", $("inDate").value || today()], ["tcCaseSave", "tcCaseOff", today()]].forEach(([btn, msg, d]) => {
+    const off = offDay(d); $(btn).disabled = off; $(msg).hidden = !off; $(msg).textContent = off ? offMsg(d) : "";
+  });
+}
+$("inDate").addEventListener("change", updateOffUI);
+$("inDate").addEventListener("input", updateOffUI);
 function addCase(type, st, text, extra, byRole, teacherId){
+  if (offDay(extra.date)) return Promise.reject(new Error("off-day"));
   return setDoc(doc(collection(db, "cases")), {studentId:st.id, studentName:st.name, classId:st.classId, className:clsName(st.classId), type:type, reason:extra.reason || extra.desc || "", text:text, date:extra.date, time:extra.time, details:extra, status:"pending", by:wr(), byUid:auth.currentUser.uid, byRole:byRole, teacherId:teacherId, createdAt:serverTimestamp()});
 }
 function watchCases(uid){
@@ -1596,6 +1610,7 @@ function caseTypeChanged(){ const inc = $("tcType").value === "incident"; $("tcP
 function openCase(s){
   caseStudent = s; $("tcCaseTitle").textContent = "حادث / خروج: " + s.name;
   $("tcTime").value = nowTime(); $("tcDetails").value = ""; $("tcCaseErr").textContent = ""; $("tcType").value = "exit"; caseTypeChanged();
+  updateOffUI();
   $("tcCase").hidden = false; $("tcCase").scrollIntoView({behavior:"smooth"});
 }
 $("tcType").onchange = caseTypeChanged;
@@ -1611,13 +1626,14 @@ $("tcCaseSave").onclick = async () => {
   try { await addCase(type, caseStudent, text, extra, "teacher", myTeacherId); $("tcCase").hidden = true; }
   catch { err.textContent = "تعذّر الإرسال. تأكد من الاتصال وقواعد Firestore."; }
   btn.disabled = false;
+  updateOffUI();
 };
 
 /* تأكيد حضور القسم + العطل الرسمية */
 let confirms = {}, holidays = {}, cfReady = false, cfFail = false, myTeacherId = "";
 const LATE_MIN = 8 * 60 + 30;
 const hhmm = ts => ts ? ts.toDate().toLocaleTimeString("ar-DZ", {hour:"2-digit", minute:"2-digit"}) : "";
-function refreshConfirmViews(){ if (curRole === "admin") renderDash(); else if (curRole === "teacher") renderConfirm(); }
+function refreshConfirmViews(){ updateOffUI(); if (curRole === "admin") renderDash(); else if (curRole === "teacher") renderConfirm(); }
 function watchConfirms(){
   confirms = {}; holidays = {}; cfReady = false; cfFail = false;
   const from = today();
@@ -1889,13 +1905,21 @@ $("bkFile").onchange = async e => {
         if (__images) for (const im of __images) { const {id: iid, ...ii} = im; ops.push([doc(db, name, id, "images", iid), des(ii)]); }
       }
     }
-    for (let i = 0; i < ops.length; i += 400) {
+    const guarded = ([r]) => /^(attendance|reports)\//.test(r.path);
+    const plain = ops.filter(o => !guarded(o)), single = ops.filter(guarded);
+    for (let i = 0; i < plain.length; i += 400) {
       const bt = writeBatch(db);
-      ops.slice(i, i + 400).forEach(([r, o]) => bt.set(r, o));
+      plain.slice(i, i + 400).forEach(([r, o]) => bt.set(r, o));
       await bt.commit();
-      $("bkMsg").textContent = "جارٍ الاستعادة… " + Math.min(i + 400, ops.length) + " / " + ops.length;
+      $("bkMsg").textContent = "جارٍ الاستعادة… " + Math.min(i + 400, plain.length) + " / " + ops.length;
     }
-    $("bkMsg").textContent = "تمت استعادة " + ops.length + " سجلًا.";
+    let skipped = 0;
+    for (let i = 0; i < single.length; i += 20) {
+      const res = await Promise.allSettled(single.slice(i, i + 20).map(([r, o]) => setDoc(r, o)));
+      skipped += res.filter(x => x.status === "rejected").length;
+      $("bkMsg").textContent = "جارٍ الاستعادة… " + (plain.length + Math.min(i + 20, single.length)) + " / " + ops.length;
+    }
+    $("bkMsg").textContent = "تمت استعادة " + (ops.length - skipped) + " سجلًا." + (skipped ? " تعذّرت استعادة " + skipped + " (منها ما يوافق أيام العطل)." : "");
   } catch (e) { $("bkMsg").textContent = "تعذّرت الاستعادة: " + ((e && (e.code || e.message)) || e); }
 };
 
