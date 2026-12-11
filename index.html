@@ -125,6 +125,20 @@ button.small{font-size:1rem}
       <p id="tcCount"></p>
       <div id="tcConfirm"></div>
       <div id="tcList"></div>
+      <div id="tcCase" hidden style="margin-top:16px;border-top:1px solid var(--line);padding-top:8px">
+        <h2 id="tcCaseTitle">حادث / خروج استثنائي</h2>
+        <label>النوع<select id="tcType"><option value="exit">خروج استثنائي</option><option value="incident">حادث</option></select></label>
+        <label id="tcWhyBox">سبب الخروج<select id="tcWhy"><option>مرض</option><option>إصابة</option><option>طارئ عائلي</option><option>أخرى</option></select></label>
+        <label id="tcPlaceBox" hidden>مكان الحادث<select id="tcPlace"><option>الساحة</option><option>القسم</option><option>المدخل</option><option>دورة المياه</option><option>قاعة الرياضة</option><option>أخرى</option></select></label>
+        <label>الوقت<input id="tcTime" type="time"></label>
+        <label>التفاصيل<textarea id="tcDetails" rows="3"></textarea></label>
+        <p class="err" id="tcCaseErr"></p>
+        <button class="main" id="tcCaseSave">إرسال للإدارة</button>
+        <button class="small" id="tcCaseCancel">إغلاق</button>
+      </div>
+      <h2 style="margin-top:18px">حالاتي المسجّلة</h2>
+      <p class="err" id="tcCasesErr"></p>
+      <div id="tcCases"></div>
       <h2 style="margin-top:18px">تنبيهات الغياب المتتالي</h2>
       <div id="tcWarn"></div>
       <div id="rpForm" hidden style="margin-top:16px;border-top:1px solid var(--line);padding-top:8px">
@@ -380,6 +394,13 @@ button.small{font-size:1rem}
       </div>
       <div id="tabInc" hidden>
         <div class="card">
+          <h2>حالات قيد المراجعة</h2>
+          <p class="err" id="csErr"></p>
+          <div id="csPending"></div>
+          <h2 style="margin-top:18px">الحالات المرفوضة</h2>
+          <div id="csRejected"></div>
+        </div>
+        <div class="card">
           <h2>خروج استثنائي (مرض أو طارئ)</h2>
           <label>القسم<select id="exCls"></select></label>
           <label>التلميذ<select id="exStu"></select></label>
@@ -389,7 +410,7 @@ button.small{font-size:1rem}
           <label>من استلم التلميذ (اختياري)<input id="exWho" placeholder="اسم الولي أو من ينوب عنه"></label>
           <label>ملاحظة (اختياري)<textarea id="exNote" rows="2"></textarea></label>
           <p id="exErr" style="color:#b3261e"></p>
-          <button id="exSave">حفظ وإشعار الولي</button>
+          <button id="exSave">حفظ (قيد المراجعة)</button>
         </div>
         <div class="card">
           <h2>حادث مدرسي</h2>
@@ -406,7 +427,7 @@ button.small{font-size:1rem}
           <label>إبلاغ الولي<select id="inPar"><option value="لم يُبلَّغ بعد">لم يُبلَّغ بعد</option><option value="أُبلغ هاتفياً">أُبلغ هاتفياً</option><option value="حضر الولي">حضر الولي</option></select></label>
           <label>وقت إبلاغ الولي (إن تم)<input id="inParTime" type="time"></label>
           <p id="inErr" style="color:#b3261e"></p>
-          <button id="inSave">حفظ الحادث وإشعار الولي</button>
+          <button id="inSave">حفظ الحادث (قيد المراجعة)</button>
         </div>
         <div class="card">
           <h2>سجل الحوادث والخروج</h2>
@@ -533,6 +554,7 @@ function startAdmin(myUid){
   });
   watchStreaks();
   watchConfirms();
+  watchCases();
   stops.push(onSnapshot(collection(db, "announcements"), snap => {
     allAnn = snap.docs.map(x => ({id:x.id, ...x.data()}));
     renderAdminAnn();
@@ -624,7 +646,7 @@ async function saveSpecial(type, sid, text, extra, errId, btn){
   if (!st) { err.textContent = "اختر التلميذ."; return false; }
   btn.disabled = true;
   try {
-    await setDoc(doc(collection(db, "reports")), Object.assign({studentId:st.id, studentName:st.name, classId:st.classId, className:className(st.classId), parentEmail:st.parentEmail || "", kind:"note", special:true, type:type, text:text, by:wr(), createdAt:serverTimestamp()}, extra));
+    await addCase(type, st, text, extra, "admin", "");
   } catch { err.textContent = "تعذّر الحفظ. تأكد من الاتصال والصلاحيات."; btn.disabled = false; return false; }
   btn.disabled = false; return true;
 }
@@ -633,7 +655,7 @@ $("exSave").onclick = async () => {
   const time = $("exTime").value || nowTime(), who = $("exWho").value.trim(), note = $("exNote").value.trim();
   const text = "خروج استثنائي — خرج التلميذ من المدرسة الساعة " + time + " بسبب: " + $("exWhy").value + ". " + how + "." + (who ? " استلمه: " + who + "." : "") + (note ? " " + note : "");
   const ok = await saveSpecial("exit", $("exStu").value, text, {date:today(), time:time, reason:$("exWhy").value, how:$("exHow").value, receivedBy:who}, "exErr", $("exSave"));
-  if (ok) { $("exWho").value = ""; $("exNote").value = ""; $("exErr").textContent = "تم الحفظ وأُشعر الولي ✓"; loadIncLog(); }
+  if (ok) { $("exWho").value = ""; $("exNote").value = ""; $("exErr").textContent = "تم الحفظ: الحالة قيد المراجعة ✓"; loadIncLog(); }
 };
 $("inSave").onclick = async () => {
   const desc = $("inDesc").value.trim();
@@ -642,7 +664,7 @@ $("inSave").onclick = async () => {
   const time = $("inTime").value || nowTime(), date = $("inDate").value || today();
   const text = "حادث مدرسي — " + date + " الساعة " + time + " في: " + place + ". ما حدث: " + desc + (hurt ? " الإصابة: " + hurt + "." : "") + (aid ? " الإسعافات: " + aid + "." : "") + (hosp !== "لا" ? " " + hosp + "." : "") + " إبلاغ الولي: " + par + (pt ? " (الساعة " + pt + ")" : "") + ".";
   const ok = await saveSpecial("incident", $("inStu").value, text, {date:date, time:time, place:place, desc:desc, others:$("inOthers").value.trim(), hurt:hurt, aid:aid, hospital:hosp, parentStatus:par, parentTime:pt}, "inErr", $("inSave"));
-  if (ok) { ["inDesc","inOthers","inHurt","inAid","inParTime"].forEach(i => $(i).value = ""); $("inErr").textContent = "تم حفظ الحادث وأُشعر الولي ✓"; loadIncLog(); }
+  if (ok) { ["inDesc","inOthers","inHurt","inAid","inParTime"].forEach(i => $(i).value = ""); $("inErr").textContent = "تم حفظ الحادث: قيد المراجعة ✓"; loadIncLog(); }
 };
 async function loadIncLog(){
   const box = $("incLog"); box.textContent = "جارٍ التحميل…";
@@ -925,9 +947,12 @@ function openJustify(a, row, btn){
   const acts = document.createElement("div"); acts.className = "actions"; acts.append(save, cancel);
   f.append(sel, note, acts, msg); row.after(f);
 }
+const offDay = d => !!d && (!isSch(dnum(d)) || !!holidays[d]);
 function renderAbsence(){
+  const off = offDay($("abDate").value);
   const cf = $("abClass").value, list = absences.filter(a => !cf || a.classId === cf);
   renderMark(cf);
+  if (off) { $("abHint").textContent = ""; $("abMark").textContent = ""; const p = document.createElement("p"); p.className = "err"; p.textContent = "⛔ " + (holidays[$("abDate").value] ? "هذا اليوم عطلة رسمية" : "هذا اليوم عطلة أسبوعية") + ": لا يمكن تسجيل الغياب أو تعديله."; $("abMark").appendChild(p); }
   $("abCount").textContent = list.length + " غائب في هذا اليوم";
   const box = $("abList"); box.textContent = "";
   if (!list.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا غياب مسجّل."; box.appendChild(p); return; }
@@ -942,7 +967,7 @@ function renderAbsence(){
     del.onclick = async () => { try { await deleteDoc(doc(db, "attendance", a.id)); } catch { $("adminErr").textContent = "تعذّر الإلغاء."; } };
     const acts = document.createElement("div"); acts.className = "actions";
     if (!a.justification) { const jb = document.createElement("button"); jb.className = "small"; jb.textContent = "تبرير"; jb.onclick = () => openJustify(a, row, jb); acts.append(jb); }
-    acts.append(del); row.append(info, acts); box.appendChild(row);
+    acts.append(del); row.append(info); if (!off) row.append(acts); box.appendChild(row);
   });
 }
 function renderMark(cf){
@@ -975,6 +1000,8 @@ $("abClass").onchange = renderAbsence;
 function startTeacher(user){
   $("tcDate").value = today();
   watchConfirms();
+  watchCases(user.uid);
+  $("tcCase").hidden = true;
   listenAnn("teachers");
   watchStreaks();
   spaceMode = "teacher";
@@ -1012,6 +1039,8 @@ function watchTeacher(){
 function renderTeacher(){
   const d = $("tcDate").value, box = $("tcList"); box.textContent = "";
   renderConfirm();
+  const off = offDay(d);
+  if (off) { const p = document.createElement("p"); p.className = "err"; p.textContent = "⛔ " + (holidays[d] ? "هذا اليوم عطلة رسمية" : "هذا اليوم عطلة أسبوعية") + ": لا يمكن تسجيل الغياب أو تعديله."; box.appendChild(p); }
   const n = tcStudents.filter(s => tcAbs.some(a => a.studentId === s.id)).length;
   $("tcCount").textContent = tcStudents.length ? (n + " غائب من " + tcStudents.length) : "";
   if (!tcStudents.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا يوجد تلاميذ في هذا القسم بعد."; box.appendChild(p); return; }
@@ -1035,8 +1064,9 @@ function renderTeacher(){
     const act = document.createElement("div"); act.className = "actions";
     const rb = document.createElement("button"); rb.className = "small"; rb.textContent = "ملاحظة / نتيجة";
     rb.onclick = () => openReport(s);
-    act.append(rb, btn);
-    if (ab && !ab.justification && !mySubject) { const jb = document.createElement("button"); jb.className = "small"; jb.textContent = "تبرير"; jb.onclick = () => openJustify(ab, row, jb); act.append(jb); }
+    const cb = document.createElement("button"); cb.className = "small"; cb.textContent = "حادث / خروج"; cb.onclick = () => openCase(s); act.append(cb);
+    act.append(rb); if (!off) act.append(btn);
+    if (ab && !ab.justification && !mySubject && !off) { const jb = document.createElement("button"); jb.className = "small"; jb.textContent = "تبرير"; jb.onclick = () => openJustify(ab, row, jb); act.append(jb); }
     row.append(info, act); box.appendChild(row);
   });
 }
@@ -1489,6 +1519,100 @@ function streaks(){
   });
   return out.sort((a, b) => b.level - a.level || b.days - a.days);
 }
+/* الحوادث والخروج: قيد المراجعة ثم اعتماد الإدارة */
+let cases = [], caseDrafts = {}, caseStudent = null;
+const CASE_TYPES = {incident:"🚑 حادث", exit:"🏥 خروج استثنائي"};
+const CASE_STATUS = {pending:["🟠 قيد المراجعة","#b8860b"], approved:["🟢 معتمد","#1f7a5c"], rejected:["🔴 مرفوض","#b3261e"]};
+function addCase(type, st, text, extra, byRole, teacherId){
+  return setDoc(doc(collection(db, "cases")), {studentId:st.id, studentName:st.name, classId:st.classId, className:clsName(st.classId), type:type, reason:extra.reason || extra.desc || "", text:text, date:extra.date, time:extra.time, details:extra, status:"pending", by:wr(), byUid:auth.currentUser.uid, byRole:byRole, teacherId:teacherId, createdAt:serverTimestamp()});
+}
+function watchCases(uid){
+  cases = []; caseDrafts = {};
+  if (live.cases) live.cases();
+  const col = collection(db, "cases");
+  live.cases = onSnapshot(uid ? query(col, where("byUid", "==", uid)) : col, snap => {
+    const sec = x => x.createdAt ? x.createdAt.seconds : Infinity;
+    cases = snap.docs.map(d => ({id:d.id, ...d.data()})).sort((a, b) => sec(b) - sec(a));
+    $(uid ? "tcCasesErr" : "csErr").textContent = "";
+    if (uid) renderMyCases(); else { renderCases(); renderDash(); }
+  }, () => { $(uid ? "tcCasesErr" : "csErr").textContent = "تعذّرت قراءة الحالات. تأكد من نشر قواعد Firestore الجديدة."; });
+}
+function caseInfo(c){
+  const info = document.createElement("div");
+  const add = (tag, txt, color) => { const e = document.createElement(tag); e.textContent = txt; e.style.display = "block"; if (color) e.style.color = color; info.appendChild(e); };
+  add("b", CASE_TYPES[c.type] + " — " + c.studentName);
+  add("small", [c.className, c.date, c.time].filter(Boolean).join(" · "));
+  add("small", "سجّلها: " + c.by + " (" + (ROLES[c.byRole] || c.byRole) + ")");
+  add("small", c.text);
+  add("small", CASE_STATUS[c.status][0] + (c.reviewedBy ? " — " + c.reviewedBy + (c.reviewedAt ? "، " + c.reviewedAt.toDate().toLocaleString("ar-DZ") : "") : ""), CASE_STATUS[c.status][1]);
+  if (c.adminNote) add("small", "ملاحظة الإدارة: " + c.adminNote);
+  return info;
+}
+function emptyList(box, txt){ const p = document.createElement("p"); p.className = "empty"; p.textContent = txt; box.appendChild(p); }
+function renderMyCases(){
+  const box = $("tcCases"); box.textContent = "";
+  if (!cases.length) return emptyList(box, "لم تسجّل أي حالة.");
+  cases.forEach(c => { const r = document.createElement("div"); r.className = "row"; r.appendChild(caseInfo(c)); box.appendChild(r); });
+}
+function renderCases(){
+  const pend = $("csPending"), rej = $("csRejected"); pend.textContent = ""; rej.textContent = "";
+  const waiting = cases.filter(c => c.status === "pending"), refused = cases.filter(c => c.status === "rejected");
+  if (!waiting.length) emptyList(pend, "لا توجد حالات قيد المراجعة.");
+  if (!refused.length) emptyList(rej, "لا توجد.");
+  refused.forEach(c => { const r = document.createElement("div"); r.className = "row"; r.appendChild(caseInfo(c)); rej.appendChild(r); });
+  waiting.forEach(c => {
+    const r = document.createElement("div"); r.className = "row"; r.style.cssText = "flex-direction:column;align-items:stretch;gap:8px";
+    const d = caseDrafts[c.id] || (caseDrafts[c.id] = {text:c.text, note:c.adminNote || ""});
+    const txt = document.createElement("textarea"); txt.rows = 4; txt.value = d.text; txt.oninput = () => d.text = txt.value;
+    const lbl = document.createElement("small"); lbl.textContent = "النص الذي سيصل الولي (يمكن تعديله):";
+    const note = document.createElement("input"); note.placeholder = "ملاحظة إدارية (لا تظهر للولي)"; note.value = d.note; note.oninput = () => d.note = note.value;
+    const acts = document.createElement("div"); acts.className = "actions";
+    [["اعتماد","approved"],["حفظ التعديل","pending"],["رفض","rejected"]].forEach(([label, status]) => {
+      const b = document.createElement("button"); b.className = status === "rejected" ? "small danger" : "small"; b.textContent = label;
+      b.onclick = () => reviewCase(c, status, d, b); acts.appendChild(b);
+    });
+    r.append(caseInfo(c), lbl, txt, note, acts); pend.appendChild(r);
+  });
+}
+async function reviewCase(c, status, d, btn){
+  const err = $("csErr"), text = d.text.trim(), adminNote = d.note.trim(); err.textContent = "";
+  if (!text) { err.textContent = "نص الحالة فارغ."; return; }
+  if (status === "rejected" && !adminNote) { err.textContent = "اكتب سبب الرفض في خانة الملاحظة."; return; }
+  const st = students.find(x => x.id === c.studentId);
+  if (status === "approved" && !st) { err.textContent = "لم يعد التلميذ موجودًا في القائمة."; return; }
+  const change = {text:text, adminNote:adminNote, status:status};
+  if (status !== "pending") Object.assign(change, {reviewedBy:wr(), reviewedAt:serverTimestamp()});
+  btn.disabled = true;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, "cases", c.id), change);
+    if (status === "approved") batch.set(doc(db, "reports", "case_" + c.id), {studentId:c.studentId, studentName:c.studentName, classId:c.classId, className:c.className, parentEmail:st.parentEmail || "", kind:"note", special:true, type:c.type, text:text, date:c.date, time:c.time, by:c.by, createdAt:serverTimestamp()});
+    await batch.commit();
+    if (status !== "pending") delete caseDrafts[c.id];
+    if (status === "approved") loadIncLog();
+  } catch { err.textContent = "تعذّر الحفظ. تأكد من الاتصال وقواعد Firestore."; btn.disabled = false; }
+}
+function caseTypeChanged(){ const inc = $("tcType").value === "incident"; $("tcPlaceBox").hidden = !inc; $("tcWhyBox").hidden = inc; }
+function openCase(s){
+  caseStudent = s; $("tcCaseTitle").textContent = "حادث / خروج: " + s.name;
+  $("tcTime").value = nowTime(); $("tcDetails").value = ""; $("tcCaseErr").textContent = ""; $("tcType").value = "exit"; caseTypeChanged();
+  $("tcCase").hidden = false; $("tcCase").scrollIntoView({behavior:"smooth"});
+}
+$("tcType").onchange = caseTypeChanged;
+$("tcCaseCancel").onclick = () => { $("tcCase").hidden = true; };
+$("tcCaseSave").onclick = async () => {
+  const type = $("tcType").value, details = $("tcDetails").value.trim(), time = $("tcTime").value || nowTime(), date = today(), err = $("tcCaseErr");
+  if (type === "incident" && !details) { err.textContent = "اكتب ما حدث."; return; }
+  const text = type === "exit"
+    ? "خروج استثنائي — خرج التلميذ من المدرسة الساعة " + time + " بسبب: " + $("tcWhy").value + "." + (details ? " " + details : "")
+    : "حادث مدرسي — " + date + " الساعة " + time + " في: " + $("tcPlace").value + ". ما حدث: " + details;
+  const extra = type === "exit" ? {date, time, reason:$("tcWhy").value, note:details} : {date, time, place:$("tcPlace").value, desc:details};
+  const btn = $("tcCaseSave"); btn.disabled = true; err.textContent = "";
+  try { await addCase(type, caseStudent, text, extra, "teacher", myTeacherId); $("tcCase").hidden = true; }
+  catch { err.textContent = "تعذّر الإرسال. تأكد من الاتصال وقواعد Firestore."; }
+  btn.disabled = false;
+};
+
 /* تأكيد حضور القسم + العطل الرسمية */
 let confirms = {}, holidays = {}, cfReady = false, cfFail = false, myTeacherId = "";
 const LATE_MIN = 8 * 60 + 30;
@@ -1503,8 +1627,8 @@ function watchConfirms(){
     confirms = {}; snap.docs.forEach(d => { confirms[d.id] = {...d.data(), pending:d.metadata.hasPendingWrites}; });
     cfReady = true; cfFail = false; refreshConfirmViews();
   }, fail);
-  live.hol = onSnapshot(query(collection(db, "holidays"), where("date", ">=", from)), snap => {
-    holidays = {}; snap.docs.forEach(d => { holidays[d.id] = true; }); refreshConfirmViews();
+  live.hol = onSnapshot(collection(db, "holidays"), snap => {
+    holidays = {}; snap.docs.forEach(d => { holidays[d.id] = true; }); refreshConfirmViews(); if (curRole === "admin") renderAbsence(); else if (curRole === "teacher") renderTeacher();
   }, fail);
   const timer = setInterval(refreshConfirmViews, 60000);
   live.cfTick = () => clearInterval(timer);
@@ -1591,6 +1715,11 @@ function renderDash(){
   $("dsAbs").textContent = school ? nAbs : "—";
   $("dsRate").textContent = school && total ? Math.floor((total - nAbs) * 1000 / total) / 10 + "%" : "—";
   box.textContent = "";
+  const waiting = cases.filter(x => x.status === "pending").length;
+  if (waiting) {
+    const go = document.createElement("button"); go.className = "main"; go.textContent = "⚠️ " + waiting + " حالة قيد المراجعة — اضغط للمراجعة";
+    go.onclick = () => [...$("tabs").children].find(b => b.dataset.tab === "tabInc").click(); box.appendChild(go);
+  }
   const head = (txt, hint) => {
     const h = document.createElement("h2"); h.style.marginTop = "18px"; h.textContent = txt; box.appendChild(h);
     if (hint) { const p = document.createElement("p"); p.textContent = hint; box.appendChild(p); }
