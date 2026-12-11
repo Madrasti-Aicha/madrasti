@@ -26,6 +26,7 @@ button{cursor:pointer}
 button.main{background:var(--green);color:#fff;border-color:var(--green);font-weight:600;width:100%;padding:14px}
 button.small{padding:6px 12px;font-size:.9rem}
 button.danger{color:var(--warn);border-color:var(--warn)}
+a.small{display:inline-block;padding:6px 12px;border-radius:10px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-size:.95rem}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .who{font-weight:600}.who small{display:block;color:var(--muted);font-weight:400}
@@ -122,6 +123,7 @@ button.small{font-size:1rem}
       <label>القسم<select id="tcClass"></select></label>
       <label>التاريخ<input id="tcDate" type="date"></label>
       <p id="tcCount"></p>
+      <div id="tcConfirm"></div>
       <div id="tcList"></div>
       <h2 style="margin-top:18px">تنبيهات الغياب المتتالي</h2>
       <div id="tcWarn"></div>
@@ -354,10 +356,12 @@ button.small{font-size:1rem}
         <div class="card">
           <h2>لوحة اليوم</h2>
           <p id="dsDate"></p>
+          <button id="dsHol" class="small" hidden>📅 اليوم عطلة</button>
+          <p class="err" id="dsHolErr"></p>
           <div class="stats">
             <div class="stat"><b id="dsTotal">0</b><span>كل التلاميذ</span></div>
             <div class="stat"><b id="dsAbs">0</b><span>غائبون اليوم</span></div>
-            <div class="stat"><b id="dsRate">0</b><span>نسبة الحضور</span></div>
+            <div class="stat"><b id="dsRate">0</b><span id="dsRateLbl">نسبة الحضور</span></div>
           </div>
         </div>
         <div class="card" id="dashBox"></div>
@@ -528,6 +532,7 @@ function startAdmin(myUid){
     emReady = true; scheduleSync();
   });
   watchStreaks();
+  watchConfirms();
   stops.push(onSnapshot(collection(db, "announcements"), snap => {
     allAnn = snap.docs.map(x => ({id:x.id, ...x.data()}));
     renderAdminAnn();
@@ -969,6 +974,7 @@ $("abClass").onchange = renderAbsence;
 /* فضاء المعلم */
 function startTeacher(user){
   $("tcDate").value = today();
+  watchConfirms();
   listenAnn("teachers");
   watchStreaks();
   spaceMode = "teacher";
@@ -980,6 +986,7 @@ function startTeacher(user){
     if (!t) { $("tcMsg").textContent = "لم تسجّل الإدارة بريدك كمعلم بعد."; return; }
     const ids = t.data().classIds || [];
     mySubject = t.data().subject || "";
+    myTeacherId = t.id;
     $("teacher").querySelector("h2").textContent = mySubject ? ("فضاء المعلم: " + mySubject) : "فضاء المعلم: تسجيل الغياب";
     listen("tC", collection(db, "classes"), csnap => {
       myClasses = csnap.docs.map(d => ({id:d.id, ...d.data()})).filter(c => ids.includes(c.id)).sort(byClass);
@@ -1004,6 +1011,7 @@ function watchTeacher(){
 }
 function renderTeacher(){
   const d = $("tcDate").value, box = $("tcList"); box.textContent = "";
+  renderConfirm();
   const n = tcStudents.filter(s => tcAbs.some(a => a.studentId === s.id)).length;
   $("tcCount").textContent = tcStudents.length ? (n + " غائب من " + tcStudents.length) : "";
   if (!tcStudents.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا يوجد تلاميذ في هذا القسم بعد."; box.appendChild(p); return; }
@@ -1481,17 +1489,107 @@ function streaks(){
   });
   return out.sort((a, b) => b.level - a.level || b.days - a.days);
 }
+/* تأكيد حضور القسم + العطل الرسمية */
+let confirms = {}, holidays = {}, cfReady = false, cfFail = false, myTeacherId = "";
+const LATE_MIN = 8 * 60 + 30;
+const hhmm = ts => ts ? ts.toDate().toLocaleTimeString("ar-DZ", {hour:"2-digit", minute:"2-digit"}) : "";
+function refreshConfirmViews(){ if (curRole === "admin") renderDash(); else if (curRole === "teacher") renderConfirm(); }
+function watchConfirms(){
+  confirms = {}; holidays = {}; cfReady = false; cfFail = false;
+  const from = today();
+  const fail = () => { cfFail = true; refreshConfirmViews(); };
+  if (live.cf) live.cf(); if (live.hol) live.hol(); if (live.cfTick) live.cfTick();
+  live.cf = onSnapshot(query(collection(db, "confirms"), where("date", ">=", from)), snap => {
+    confirms = {}; snap.docs.forEach(d => { confirms[d.id] = {...d.data(), pending:d.metadata.hasPendingWrites}; });
+    cfReady = true; cfFail = false; refreshConfirmViews();
+  }, fail);
+  live.hol = onSnapshot(query(collection(db, "holidays"), where("date", ">=", from)), snap => {
+    holidays = {}; snap.docs.forEach(d => { holidays[d.id] = true; }); refreshConfirmViews();
+  }, fail);
+  const timer = setInterval(refreshConfirmViews, 60000);
+  live.cfTick = () => clearInterval(timer);
+}
+function renderConfirm(){
+  const box = $("tcConfirm"); box.textContent = "";
+  const cid = $("tcClass").value, d = $("tcDate").value, t = today();
+  if (mySubject || !cid || d !== t || !isSch(dnum(t))) return;
+  const say = (txt, color) => { const p = document.createElement("p"); p.textContent = txt; if (color) p.style.color = color; box.appendChild(p); };
+  if (holidays[t]) return say("اليوم عطلة رسمية.");
+  if (cfFail) return say("تعذّر تحميل حالة التأكيد. أبلغ الإدارة.", "#b3261e");
+  if (!cfReady) return;
+  const c = confirms[t + "_" + cid];
+  if (c) return say(c.pending ? "⏳ التأكيد بانتظار الإرسال، تحقق من الاتصال." : "✅ تم تأكيد حضور القسم " + hhmm(c.at) + " — يمكنك تعديل الغياب.", c.pending ? "#b8860b" : "#1f7a5c");
+  if (!tcStudents.length || tcStudents[0].classId !== cid) return;
+  const n = tcStudents.filter(s => tcAbs.some(a => a.studentId === s.id)).length;
+  const btn = document.createElement("button"); btn.className = "main";
+  btn.textContent = "✅ تأكيد حضور القسم (" + (n ? n + " غائب" : "الجميع حاضرون") + ")";
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      await setDoc(doc(db, "confirms", t + "_" + cid), {date:t, classId:cid, teacherId:myTeacherId, teacherName:wr(), at:serverTimestamp()});
+      $("tcMsg").textContent = "";
+    } catch { $("tcMsg").textContent = "تعذّر تأكيد الحضور. تأكد من الاتصال وقواعد Firestore."; btn.disabled = false; }
+  };
+  box.appendChild(btn);
+}
+function dashConfirms(t, by, head, box){
+  const lbl = $("dsRateLbl"); lbl.textContent = "نسبة الحضور";
+  head("تأكيد الحضور اليوم");
+  const note = txt => { const p = document.createElement("p"); p.textContent = txt; box.appendChild(p); };
+  if (cfFail) return note("تعذّرت قراءة التأكيدات. تأكد من نشر قواعد Firestore الجديدة.");
+  if (!cfReady) return note("جارٍ التحميل…");
+  const list = classes.filter(c => students.some(s => s.classId === c.id));
+  if (!list.length) return note("لا توجد أقسام فيها تلاميذ.");
+  const done = list.filter(c => confirms[t + "_" + c.id]), wait = list.filter(c => !confirms[t + "_" + c.id]);
+  if (wait.length) lbl.textContent = "نسبة الحضور (مؤقتة)";
+  note("أكّد " + done.length + " من " + list.length + " قسمًا.");
+  const now = new Date(), late = now.getHours() * 60 + now.getMinutes() >= LATE_MIN;
+  wait.concat(done).forEach(c => {
+    const cf = confirms[t + "_" + c.id], tea = teachers.filter(x => (x.classIds || []).includes(c.id) && !x.subject);
+    const r = document.createElement("div"); r.className = "row";
+    const info = document.createElement("div"), b = document.createElement("b"), sm = document.createElement("small");
+    b.textContent = (cf ? "🟢 " : late ? "🔴 " : "🟠 ") + c.name;
+    sm.textContent = "المعلم: " + (tea.map(x => x.name).join("، ") || "غير محدد");
+    info.append(b, sm); r.appendChild(info);
+    if (cf) {
+      const sp = document.createElement("span"); sp.style.color = "#1f7a5c";
+      sp.textContent = "مؤكَّد " + hhmm(cf.at) + " — " + (by[c.id] || []).length + " غائب"; r.appendChild(sp);
+    } else {
+      const act = document.createElement("div"); act.className = "actions";
+      const sp = document.createElement("span"); sp.textContent = "غير مؤكَّد بعد"; sp.style.color = late ? "#b3261e" : "#b8860b"; act.appendChild(sp);
+      tea.forEach(x => {
+        const tel = String(x.phone || "").replace(/[^0-9+]/g, ""); if (!tel) return;
+        const msg = "السلام عليكم، يرجى تأكيد حضور قسم " + c.name + " لهذا اليوم في تطبيق مدرستي.";
+        [["📞 اتصال", "tel:" + tel], ["✉️ رسالة", "sms:" + tel + "?body=" + encodeURIComponent(msg)]].forEach(([txt, url]) => {
+          const a = document.createElement("a"); a.textContent = txt; a.href = url; a.className = "small"; act.appendChild(a);
+        });
+      });
+      r.appendChild(act);
+    }
+    box.appendChild(r);
+  });
+}
+$("dsHol").onclick = async () => {
+  const t = today(), ref = doc(db, "holidays", t); $("dsHolErr").textContent = "";
+  try {
+    if (holidays[t]) await deleteDoc(ref);
+    else await setDoc(ref, {date:t, at:serverTimestamp()});
+  } catch { $("dsHolErr").textContent = "تعذّر الحفظ. تأكد من الاتصال وقواعد Firestore."; }
+};
+
 /* لوحة متابعة الإدارة اليومية (قراءة فقط) */
 function renderDash(){
   const box = $("dashBox"); if (!box) return;
-  const t = today(), school = isSch(dnum(t));
+  const t = today(), holiday = !!holidays[t], school = isSch(dnum(t)) && !holiday;
   const abs = recentAbs.filter(a => a.date === t && a.studentId);
   const by = {}; abs.forEach(a => (by[a.classId] = by[a.classId] || []).push(a.studentName));
   const total = students.length, nAbs = new Set(abs.map(a => a.studentId)).size;
-  $("dsDate").textContent = new Date().toLocaleDateString("ar-DZ", {weekday:"long", day:"numeric", month:"long", year:"numeric"}) + (school ? "" : " — عطلة أسبوعية");
+  $("dsDate").textContent = new Date().toLocaleDateString("ar-DZ", {weekday:"long", day:"numeric", month:"long", year:"numeric"}) + (school ? "" : holiday ? " — عطلة رسمية" : " — عطلة أسبوعية");
+  $("dsHol").hidden = !isSch(dnum(t));
+  $("dsHol").textContent = holiday ? "إلغاء عطلة اليوم" : "📅 اليوم عطلة";
   $("dsTotal").textContent = total;
   $("dsAbs").textContent = school ? nAbs : "—";
-  $("dsRate").textContent = school && total ? Math.round((total - nAbs) * 100 / total) + "%" : "—";
+  $("dsRate").textContent = school && total ? Math.floor((total - nAbs) * 1000 / total) / 10 + "%" : "—";
   box.textContent = "";
   const head = (txt, hint) => {
     const h = document.createElement("h2"); h.style.marginTop = "18px"; h.textContent = txt; box.appendChild(h);
@@ -1505,8 +1603,9 @@ function renderDash(){
     if (side) { const sp = document.createElement("span"); sp.textContent = side; if (color) sp.style.color = color; r.appendChild(sp); }
     box.appendChild(r);
   };
-  if (!school) { head("اليوم عطلة أسبوعية", "لا يُسجَّل الغياب في أيام العطلة."); }
+  if (!school) { $("dsRateLbl").textContent = "نسبة الحضور"; head(holiday ? "اليوم عطلة رسمية" : "اليوم عطلة أسبوعية", "لا يُسجَّل الغياب في أيام العطلة."); }
   else {
+    dashConfirms(t, by, head, box);
     head("غياب اليوم لكل قسم");
     if (!classes.length) row("لا توجد أقسام بعد", "", "");
     classes.forEach(c => {
