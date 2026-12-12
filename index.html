@@ -559,7 +559,7 @@ onAuthStateChanged(auth, async user => {
 });
 
 /* ---------- إشعارات الهاتف (FCM) ---------- */
-let pushCfg = null, pushMessaging = null, pushReg = null, pushToken = "", pushOff = null;
+let pushStep = "", pushCfg = null, pushMessaging = null, pushReg = null, pushToken = "", pushOff = null;
 const pushSay = (txt, btnTxt) => { $("pushMsg").textContent = txt; $("pushBtn").hidden = !btnTxt; if (btnTxt) $("pushBtn").textContent = btnTxt; };
 async function pushConfig(){
   if (pushCfg) return pushCfg;
@@ -577,11 +577,15 @@ async function pushRegister(interactive){
   if (Notification.permission === "default") { if (!interactive) return false; await Notification.requestPermission(); }
   if (Notification.permission === "denied") { pushSay("الإشعارات محظورة لهذا الموقع. اضغط على القفل 🔒 بجانب الرابط ← الأذونات ← الإشعارات ← السماح، ثم أعد المحاولة.", "إعادة المحاولة"); return false; }
   if (Notification.permission !== "granted") return false;
+  pushStep = "تسجيل ملف الخدمة";
   pushReg = await navigator.serviceWorker.register("firebase-messaging-sw.js", {scope:"./"});
+  pushStep = "تشغيل ملف الخدمة";
   await navigator.serviceWorker.ready;
   pushMessaging = pushMessaging || getMessaging(app);
+  pushStep = "الحصول على رمز الجهاز";
   const token = await getToken(pushMessaging, {vapidKey:cfg.vapidKey, serviceWorkerRegistration:pushReg});
   if (!token) throw new Error("no-token");
+  pushStep = "حفظ الرمز في Firestore";
   await setDoc(doc(db, "fcmTokens", token), {uid:user.uid, email:(user.email || "").toLowerCase(), role:curRole, enabled:true, ua:navigator.userAgent.slice(0, 200), updatedAt:serverTimestamp()});
   pushToken = token;
   if (pushOff) pushOff();
@@ -606,7 +610,7 @@ async function pushInit(role){
     try {
       if (pushToken) { await pushUnregister(); pushSay("تم إيقاف الإشعارات على هذا الجهاز.", "🔔 تفعيل الإشعارات"); }
       else await pushRegister(true) || 0;
-    } catch (e) { pushSay("تعذّر تفعيل الإشعارات. تأكد من الاتصال ثم أعد المحاولة.", "إعادة المحاولة"); }
+    } catch (e) { console.error("push", e); pushSay("تعذّر تفعيل الإشعارات عند: " + pushStep + " — " + ((e && (e.code || e.name)) || "خطأ") + ": " + String((e && e.message) || e).slice(0, 220) + " — المتصفح: " + (/MiuiBrowser|XiaoMi/i.test(navigator.userAgent) ? "Mi Browser" : /Chrome/.test(navigator.userAgent) ? "Chrome" : "آخر"), "إعادة المحاولة"); }
     btn.disabled = false;
   };
   try {
