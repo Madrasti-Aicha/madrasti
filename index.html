@@ -110,7 +110,8 @@ button.small{font-size:1rem}
 <h2>🔔 إشعارات الهاتف</h2>
 <p id="pushMsg"></p>
 <button class="main" id="pushBtn" hidden></button>
-<button class="small" id="pushDiagBtn" hidden>🔍 تشخيص مؤقت</button>
+<button class="small" id="pushTestBtn" hidden>🔔 إشعار تجريبي</button>
+<button class="small" id="pushDiagBtn" hidden>🔍 تشخيص</button>
 <pre id="pushDiag" hidden style="white-space:pre-wrap;word-break:break-all;direction:ltr;text-align:left;user-select:all;font-size:.8rem;background:#f4f4f4;padding:8px;border-radius:8px"></pre>
 <details>
 <summary>إن تأخرت الإشعارات أو لم تصل (هواتف شاومي وغيرها)</summary>
@@ -470,8 +471,6 @@ button.small{font-size:1rem}
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp,query,where,getDocs,writeBatch,Timestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import {getMessaging,getToken,deleteToken,onMessage,isSupported} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js";
-import {getInstallations,getToken as getInstToken} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-installations.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBJvCc4cj3hEbQx4h40Yfu39AZAApkyf4Y",
@@ -561,98 +560,99 @@ onAuthStateChanged(auth, async user => {
   }
 });
 
-/* ---------- إشعارات الهاتف (FCM) ---------- */
-let pushStep = "", pushCfg = null, pushMessaging = null, pushReg = null, pushToken = "", pushOff = null;
+/* ---------- إشعارات الهاتف (Web Push مباشر) ---------- */
+let pushStep = "", pushCfg = null;
 const pushSay = (txt, btnTxt) => { $("pushMsg").textContent = txt; $("pushBtn").hidden = !btnTxt; if (btnTxt) $("pushBtn").textContent = btnTxt; };
 async function pushConfig(){
   if (pushCfg) return pushCfg;
   try { const r = await fetch("push-config.json", {cache:"no-store"}); pushCfg = r.ok ? await r.json() : {}; } catch { pushCfg = {}; }
   return pushCfg;
 }
-async function pushSupported(){
-  try { return "serviceWorker" in navigator && "Notification" in window && "PushManager" in window && await isSupported(); } catch { return false; }
+const pushSupported = () => "serviceWorker" in navigator && "Notification" in window && "PushManager" in window;
+const b64url = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const u8key = k => { const p = "=".repeat((4 - k.length % 4) % 4), r = atob((k + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+async function sha256hex(t){ const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)); return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, "0")).join(""); }
+async function pushSub(cfg){
+  pushStep = "تسجيل ملف الخدمة";
+  const reg = await navigator.serviceWorker.register("firebase-messaging-sw.js", {scope:"./"});
+  pushStep = "تشغيل ملف الخدمة"; await navigator.serviceWorker.ready;
+  pushStep = "الاشتراك في الدفع";
+  const want = u8key(cfg.vapidKey);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    const have = sub.options && sub.options.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+    if (!have || have.length !== want.length || have.some((v, i) => v !== want[i])) { await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:want});
+  return {reg, sub};
 }
 async function pushRegister(interactive){
   const user = auth.currentUser, cfg = await pushConfig();
   if (!user || !["admin","teacher","parent"].includes(curRole)) return false;
   if (!cfg.vapidKey) { pushSay("ستتوفر الإشعارات قريبًا."); return false; }
-  if (!(await pushSupported())) { pushSay("هذا المتصفح لا يدعم الإشعارات. جرّب Chrome."); return false; }
+  if (!pushSupported()) { pushSay("هذا المتصفح لا يدعم الإشعارات. جرّب Chrome."); return false; }
   if (Notification.permission === "default") { if (!interactive) return false; await Notification.requestPermission(); }
   if (Notification.permission === "denied") { pushSay("الإشعارات محظورة لهذا الموقع. اضغط على القفل 🔒 بجانب الرابط ← الأذونات ← الإشعارات ← السماح، ثم أعد المحاولة.", "إعادة المحاولة"); return false; }
   if (Notification.permission !== "granted") return false;
-  pushStep = "تسجيل ملف الخدمة";
-  pushReg = await navigator.serviceWorker.register("firebase-messaging-sw.js", {scope:"./"});
-  pushStep = "تشغيل ملف الخدمة";
-  await navigator.serviceWorker.ready;
-  pushMessaging = pushMessaging || getMessaging(app);
-  pushStep = "الحصول على رمز الجهاز";
-  const token = await getToken(pushMessaging, {vapidKey:cfg.vapidKey, serviceWorkerRegistration:pushReg});
-  if (!token) throw new Error("no-token");
-  pushStep = "حفظ الرمز في Firestore";
-  await setDoc(doc(db, "fcmTokens", token), {uid:user.uid, email:(user.email || "").toLowerCase(), role:curRole, enabled:true, ua:navigator.userAgent.slice(0, 200), updatedAt:serverTimestamp()});
-  pushToken = token;
-  if (pushOff) pushOff();
-  pushOff = onMessage(pushMessaging, p => {
-    const d = (p && p.data) || {}, urgent = d.urgent === "1" || d.urgent === "true";
-    pushReg.showNotification(d.title || (urgent ? "🚨 مدرستي: تنبيه عاجل" : "مدرستي"), {body:d.body || "", tag:d.tag || undefined, renotify:!!d.tag, dir:"rtl", lang:"ar", requireInteraction:urgent, vibrate:urgent ? [300,150,300,150,600] : [200,100,200], data:{url:d.url || "./"}});
-  });
+  const {sub} = await pushSub(cfg);
+  pushStep = "حفظ الاشتراك في Firestore";
+  await setDoc(doc(db, "fcmTokens", await sha256hex(sub.endpoint)), {uid:user.uid, email:(user.email || "").toLowerCase(), role:curRole, endpoint:sub.endpoint, p256dh:b64url(sub.getKey("p256dh")), auth:b64url(sub.getKey("auth")), enabled:true, ua:navigator.userAgent.slice(0, 200), updatedAt:serverTimestamp()});
+  $("pushTestBtn").hidden = false;
   pushSay("✅ الإشعارات مفعّلة على هذا الجهاز.", "إيقاف الإشعارات على هذا الجهاز");
   return true;
 }
 async function pushUnregister(){
-  const t = pushToken; pushToken = "";
-  if (pushOff) { pushOff(); pushOff = null; }
-  if (t) { try { await deleteDoc(doc(db, "fcmTokens", t)); } catch {} }
-  if (pushMessaging) { try { await deleteToken(pushMessaging); } catch {} }
+  $("pushTestBtn").hidden = true;
+  if (!pushSupported()) return;
+  const reg = await navigator.serviceWorker.getRegistration("./");
+  const sub = reg && await reg.pushManager.getSubscription();
+  if (!sub) return;
+  try { await deleteDoc(doc(db, "fcmTokens", await sha256hex(sub.endpoint))); } catch {}
+  try { await sub.unsubscribe(); } catch {}
 }
 async function pushInit(role){
   const box = $("pushBox"); box.hidden = !["admin","teacher","parent"].includes(role);
   if (box.hidden) return;
   $("pushDiagBtn").hidden = role !== "admin"; $("pushDiagBtn").onclick = pushDiag;
+  $("pushTestBtn").onclick = async () => {
+    try { const reg = await navigator.serviceWorker.ready; await reg.showNotification("مدرستي", {body:"إشعار تجريبي ✓ يعمل على هذا الجهاز", dir:"rtl", lang:"ar", vibrate:[200,100,200]}); }
+    catch (e) { pushSay("تعذّر عرض الإشعار التجريبي: " + String((e && e.message) || e).slice(0, 160), "إعادة المحاولة"); }
+  };
   $("pushBtn").onclick = async () => {
     const btn = $("pushBtn"); btn.disabled = true;
     try {
-      if (pushToken) { await pushUnregister(); pushSay("تم إيقاف الإشعارات على هذا الجهاز.", "🔔 تفعيل الإشعارات"); }
-      else await pushRegister(true) || 0;
-    } catch (e) { console.error("push", e); pushSay("تعذّر تفعيل الإشعارات عند: " + pushStep + " — " + ((e && (e.code || e.name)) || "خطأ") + ": " + String((e && e.message) || e).slice(0, 220) + " — المتصفح: " + (/MiuiBrowser|XiaoMi/i.test(navigator.userAgent) ? "Mi Browser" : /Chrome/.test(navigator.userAgent) ? "Chrome" : "آخر"), "إعادة المحاولة"); }
+      if (!$("pushTestBtn").hidden) { await pushUnregister(); pushSay("تم إيقاف الإشعارات على هذا الجهاز.", "🔔 تفعيل الإشعارات"); }
+      else await pushRegister(true);
+    } catch (e) {
+      console.error("push", e);
+      pushSay("تعذّر تفعيل الإشعارات عند: " + pushStep + " — " + ((e && (e.code || e.name)) || "خطأ") + ": " + String((e && e.message) || e).slice(0, 220), "إعادة المحاولة");
+    }
     btn.disabled = false;
   };
   try {
     const cfg = await pushConfig();
     if (!cfg.vapidKey) return pushSay("ستتوفر الإشعارات قريبًا.");
-    if (!(await pushSupported())) return pushSay("هذا المتصفح لا يدعم الإشعارات. جرّب Chrome.");
+    if (!pushSupported()) return pushSay("هذا المتصفح لا يدعم الإشعارات. جرّب Chrome.");
     if (Notification.permission === "denied") return pushSay("الإشعارات محظورة لهذا الموقع. اضغط على القفل 🔒 بجانب الرابط ← الأذونات ← الإشعارات ← السماح، ثم أعد المحاولة.", "إعادة المحاولة");
     if (Notification.permission === "granted") { if (await pushRegister(false)) return; }
     pushSay("فعّل الإشعارات ليصلك التنبيه على هاتفك دون فتح التطبيق.", "🔔 تفعيل الإشعارات");
   } catch { pushSay("فعّل الإشعارات ليصلك التنبيه على هاتفك دون فتح التطبيق.", "🔔 تفعيل الإشعارات"); }
 }
-
-/* تشخيص مؤقت: يرسل طلب تسجيل FCM يدويًا ويعرض ردّ Google (يُحذف بعد حل المشكلة) */
+/* تشخيص (للإدارة): حالة الإذن والاشتراك وهل حُفظ في Firestore */
 async function pushDiag(){
   const out = $("pushDiag"); out.hidden = false; out.textContent = "";
   const log = t => { out.textContent += t + "\n"; };
-  const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  const u8 = k => { const p = "=".repeat((4 - k.length % 4) % 4), r = atob((k + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); };
   try {
     const cfg = await pushConfig();
     log("الإذن: " + Notification.permission + " | الأصل: " + location.origin);
-    if (Notification.permission !== "granted") { await Notification.requestPermission(); log("الإذن بعد الطلب: " + Notification.permission); }
-    const reg = await navigator.serviceWorker.register("firebase-messaging-sw.js", {scope:"./"});
-    await navigator.serviceWorker.ready; log("1) ملف الخدمة: جاهز");
-    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:u8(cfg.vapidKey)});
-    log("2) الاشتراك في الدفع: تم (" + new URL(sub.endpoint).host + ")");
-    const tok = await getInstToken(getInstallations(app), true);
-    log("3) رمز Installations: " + (tok ? "تم، الطول " + tok.length : "فارغ"));
-    const r = await fetch("https://fcmregistrations.googleapis.com/v1/projects/" + firebaseConfig.projectId + "/registrations", {
-      method:"POST",
-      headers:{"Content-Type":"application/json", "x-goog-api-key":firebaseConfig.apiKey, "x-goog-firebase-installations-auth":"FIS " + tok},
-      body:JSON.stringify({web:{endpoint:sub.endpoint, p256dh:b64(sub.getKey("p256dh")), auth:b64(sub.getKey("auth")), applicationPubKey:cfg.vapidKey}})
-    });
-    const txt = await r.text();
-    log("4) ردّ FCM: الحالة " + r.status);
-    let j = null; try { j = JSON.parse(txt); } catch {}
-    if (j && j.token) log("نجح: تم استلام رمز الجهاز، الطول " + j.token.length);
-    else log(txt.slice(0, 1200));
+    log("مفتاح VAPID في push-config.json: " + (cfg.vapidKey ? cfg.vapidKey.slice(0, 12) + "…" : "غير موجود"));
+    const reg = await navigator.serviceWorker.getRegistration("./");
+    log("ملف الخدمة: " + (reg ? (reg.active ? "نشط" : "غير نشط") + " | " + reg.scope : "غير مسجّل"));
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (!sub) return log("الاشتراك: لا يوجد");
+    log("الاشتراك: " + new URL(sub.endpoint).host);
+    const snap = await getDoc(doc(db, "fcmTokens", await sha256hex(sub.endpoint)));
+    log("محفوظ في Firestore: " + (snap.exists() ? "نعم (دور: " + snap.data().role + ")" : "لا"));
   } catch (e) { log("فشل: " + ((e && (e.code || e.name)) || "") + " — " + String((e && e.message) || e).slice(0, 300)); }
 }
 
