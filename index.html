@@ -110,6 +110,8 @@ button.small{font-size:1rem}
 <h2>🔔 إشعارات الهاتف</h2>
 <p id="pushMsg"></p>
 <button class="main" id="pushBtn" hidden></button>
+<button class="small" id="pushDiagBtn" hidden>🔍 تشخيص مؤقت</button>
+<pre id="pushDiag" hidden style="white-space:pre-wrap;word-break:break-all;direction:ltr;text-align:left;user-select:all;font-size:.8rem;background:#f4f4f4;padding:8px;border-radius:8px"></pre>
 <details>
 <summary>إن تأخرت الإشعارات أو لم تصل (هواتف شاومي وغيرها)</summary>
 <ul>
@@ -469,6 +471,7 @@ import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp,query,where,getDocs,writeBatch,Timestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {getMessaging,getToken,deleteToken,onMessage,isSupported} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js";
+import {getInstallations,getToken as getInstToken} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-installations.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBJvCc4cj3hEbQx4h40Yfu39AZAApkyf4Y",
@@ -605,6 +608,7 @@ async function pushUnregister(){
 async function pushInit(role){
   const box = $("pushBox"); box.hidden = !["admin","teacher","parent"].includes(role);
   if (box.hidden) return;
+  $("pushDiagBtn").hidden = role !== "admin"; $("pushDiagBtn").onclick = pushDiag;
   $("pushBtn").onclick = async () => {
     const btn = $("pushBtn"); btn.disabled = true;
     try {
@@ -621,6 +625,35 @@ async function pushInit(role){
     if (Notification.permission === "granted") { if (await pushRegister(false)) return; }
     pushSay("فعّل الإشعارات ليصلك التنبيه على هاتفك دون فتح التطبيق.", "🔔 تفعيل الإشعارات");
   } catch { pushSay("فعّل الإشعارات ليصلك التنبيه على هاتفك دون فتح التطبيق.", "🔔 تفعيل الإشعارات"); }
+}
+
+/* تشخيص مؤقت: يرسل طلب تسجيل FCM يدويًا ويعرض ردّ Google (يُحذف بعد حل المشكلة) */
+async function pushDiag(){
+  const out = $("pushDiag"); out.hidden = false; out.textContent = "";
+  const log = t => { out.textContent += t + "\n"; };
+  const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const u8 = k => { const p = "=".repeat((4 - k.length % 4) % 4), r = atob((k + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+  try {
+    const cfg = await pushConfig();
+    log("الإذن: " + Notification.permission + " | الأصل: " + location.origin);
+    if (Notification.permission !== "granted") { await Notification.requestPermission(); log("الإذن بعد الطلب: " + Notification.permission); }
+    const reg = await navigator.serviceWorker.register("firebase-messaging-sw.js", {scope:"./"});
+    await navigator.serviceWorker.ready; log("1) ملف الخدمة: جاهز");
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:u8(cfg.vapidKey)});
+    log("2) الاشتراك في الدفع: تم (" + new URL(sub.endpoint).host + ")");
+    const tok = await getInstToken(getInstallations(app), true);
+    log("3) رمز Installations: " + (tok ? "تم، الطول " + tok.length : "فارغ"));
+    const r = await fetch("https://fcmregistrations.googleapis.com/v1/projects/" + firebaseConfig.projectId + "/registrations", {
+      method:"POST",
+      headers:{"Content-Type":"application/json", "x-goog-api-key":firebaseConfig.apiKey, "x-goog-firebase-installations-auth":"FIS " + tok},
+      body:JSON.stringify({web:{endpoint:sub.endpoint, p256dh:b64(sub.getKey("p256dh")), auth:b64(sub.getKey("auth")), applicationPubKey:cfg.vapidKey}})
+    });
+    const txt = await r.text();
+    log("4) ردّ FCM: الحالة " + r.status);
+    let j = null; try { j = JSON.parse(txt); } catch {}
+    if (j && j.token) log("نجح: تم استلام رمز الجهاز، الطول " + j.token.length);
+    else log(txt.slice(0, 1200));
+  } catch (e) { log("فشل: " + ((e && (e.code || e.name)) || "") + " — " + String((e && e.message) || e).slice(0, 300)); }
 }
 
 /* ---------- الإدارة ---------- */
