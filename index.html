@@ -26,6 +26,7 @@ button{cursor:pointer}
 button.main{background:var(--green);color:#fff;border-color:var(--green);font-weight:600;width:100%;padding:14px}
 button.small{padding:6px 12px;font-size:.9rem}
 button.danger{color:var(--warn);border-color:var(--warn)}
+#pushBox p{margin:6px 0}#pushBox details{margin-top:8px;font-size:.9rem}#pushBox li{margin:4px 0}
 a.small{display:inline-block;padding:6px 12px;border-radius:10px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-size:.95rem}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
@@ -105,7 +106,22 @@ button.small{font-size:1rem}
       <div class="who" id="who"></div>
       <div class="actions"><button id="btnSwitch" hidden></button><button id="btnOut">تسجيل الخروج</button></div>
     </div>
-    <div class="card" id="pending" hidden>
+    <div class="card" id="pushBox" hidden>
+<h2>🔔 إشعارات الهاتف</h2>
+<p id="pushMsg"></p>
+<button class="main" id="pushBtn" hidden></button>
+<details>
+<summary>إن تأخرت الإشعارات أو لم تصل (هواتف شاومي وغيرها)</summary>
+<ul>
+<li>فعّل «التشغيل التلقائي» (Autostart) للمتصفح من إعدادات الهاتف ← التطبيقات.</li>
+<li>اجعل توفير البطارية للمتصفح «بدون قيود» (No restrictions).</li>
+<li>من شاشة التطبيقات الأخيرة اضغط مطولًا على المتصفح واختر القفل 🔒.</li>
+<li>تأكد أن إشعارات المتصفح وهذا الموقع مفعّلة.</li>
+<li>في iPhone: أضف الموقع إلى الشاشة الرئيسية أولًا (iOS 16.4 فما فوق).</li>
+</ul>
+</details>
+</div>
+<div class="card" id="pending" hidden>
       <h2>حسابك قيد المراجعة</h2>
       <p>أنشأنا حسابك. بعد أن تحدّد الإدارة صفتك (معلم أو ولي) يظهر لك فضاؤك هنا.</p>
     </div>
@@ -452,6 +468,7 @@ button.small{font-size:1rem}
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp,query,where,getDocs,writeBatch,Timestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getMessaging,getToken,deleteToken,onMessage,isSupported} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBJvCc4cj3hEbQx4h40Yfu39AZAApkyf4Y",
@@ -479,7 +496,7 @@ $("btnLogin").onclick = async () => {
   try { const gp = new GoogleAuthProvider(); gp.setCustomParameters({prompt:"select_account"}); await signInWithPopup(auth, gp); }
   catch (e) { $("err").textContent = "تعذّر الدخول. تأكد من الاتصال وأن النافذة المنبثقة غير محظورة، ثم أعد المحاولة."; }
 };
-$("btnOut").onclick = () => signOut(auth);
+$("btnOut").onclick = async () => { try { await pushUnregister(); } catch {} signOut(auth); };
 
 function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; mySubject = ""; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
 
@@ -533,12 +550,74 @@ onAuthStateChanged(auth, async user => {
       });
     }
     show("app");
+    pushInit(role);
   } catch (e) {
     console.error(e);
     $("err").textContent = "حدث خطأ في قراءة حسابك (" + ((e && (e.code || e.message)) || "غير معروف") + "). تحقق من الاتصال ومن قواعد Firestore.";
     show("login"); signOut(auth);
   }
 });
+
+/* ---------- إشعارات الهاتف (FCM) ---------- */
+let pushCfg = null, pushMessaging = null, pushReg = null, pushToken = "", pushOff = null;
+const pushSay = (txt, btnTxt) => { $("pushMsg").textContent = txt; $("pushBtn").hidden = !btnTxt; if (btnTxt) $("pushBtn").textContent = btnTxt; };
+async function pushConfig(){
+  if (pushCfg) return pushCfg;
+  try { const r = await fetch("push-config.json", {cache:"no-store"}); pushCfg = r.ok ? await r.json() : {}; } catch { pushCfg = {}; }
+  return pushCfg;
+}
+async function pushSupported(){
+  try { return "serviceWorker" in navigator && "Notification" in window && "PushManager" in window && await isSupported(); } catch { return false; }
+}
+async function pushRegister(interactive){
+  const user = auth.currentUser, cfg = await pushConfig();
+  if (!user || !["admin","teacher","parent"].includes(curRole)) return false;
+  if (!cfg.vapidKey) { pushSay("ستتوفر الإشعارات قريبًا."); return false; }
+  if (!(await pushSupported())) { pushSay("هذا المتصفح لا يدعم الإشعارات. جرّب Chrome."); return false; }
+  if (Notification.permission === "default") { if (!interactive) return false; await Notification.requestPermission(); }
+  if (Notification.permission === "denied") { pushSay("الإشعارات محظورة لهذا الموقع. اضغط على القفل 🔒 بجانب الرابط ← الأذونات ← الإشعارات ← السماح، ثم أعد المحاولة.", "إعادة المحاولة"); return false; }
+  if (Notification.permission !== "granted") return false;
+  pushReg = await navigator.serviceWorker.register("firebase-messaging-sw.js", {scope:"./"});
+  await navigator.serviceWorker.ready;
+  pushMessaging = pushMessaging || getMessaging(app);
+  const token = await getToken(pushMessaging, {vapidKey:cfg.vapidKey, serviceWorkerRegistration:pushReg});
+  if (!token) throw new Error("no-token");
+  await setDoc(doc(db, "fcmTokens", token), {uid:user.uid, email:(user.email || "").toLowerCase(), role:curRole, enabled:true, ua:navigator.userAgent.slice(0, 200), updatedAt:serverTimestamp()});
+  pushToken = token;
+  if (pushOff) pushOff();
+  pushOff = onMessage(pushMessaging, p => {
+    const d = (p && p.data) || {}, urgent = d.urgent === "1" || d.urgent === "true";
+    pushReg.showNotification(d.title || (urgent ? "🚨 مدرستي: تنبيه عاجل" : "مدرستي"), {body:d.body || "", tag:d.tag || undefined, renotify:!!d.tag, dir:"rtl", lang:"ar", requireInteraction:urgent, vibrate:urgent ? [300,150,300,150,600] : [200,100,200], data:{url:d.url || "./"}});
+  });
+  pushSay("✅ الإشعارات مفعّلة على هذا الجهاز.", "إيقاف الإشعارات على هذا الجهاز");
+  return true;
+}
+async function pushUnregister(){
+  const t = pushToken; pushToken = "";
+  if (pushOff) { pushOff(); pushOff = null; }
+  if (t) { try { await deleteDoc(doc(db, "fcmTokens", t)); } catch {} }
+  if (pushMessaging) { try { await deleteToken(pushMessaging); } catch {} }
+}
+async function pushInit(role){
+  const box = $("pushBox"); box.hidden = !["admin","teacher","parent"].includes(role);
+  if (box.hidden) return;
+  $("pushBtn").onclick = async () => {
+    const btn = $("pushBtn"); btn.disabled = true;
+    try {
+      if (pushToken) { await pushUnregister(); pushSay("تم إيقاف الإشعارات على هذا الجهاز.", "🔔 تفعيل الإشعارات"); }
+      else await pushRegister(true) || 0;
+    } catch (e) { pushSay("تعذّر تفعيل الإشعارات. تأكد من الاتصال ثم أعد المحاولة.", "إعادة المحاولة"); }
+    btn.disabled = false;
+  };
+  try {
+    const cfg = await pushConfig();
+    if (!cfg.vapidKey) return pushSay("ستتوفر الإشعارات قريبًا.");
+    if (!(await pushSupported())) return pushSay("هذا المتصفح لا يدعم الإشعارات. جرّب Chrome.");
+    if (Notification.permission === "denied") return pushSay("الإشعارات محظورة لهذا الموقع. اضغط على القفل 🔒 بجانب الرابط ← الأذونات ← الإشعارات ← السماح، ثم أعد المحاولة.", "إعادة المحاولة");
+    if (Notification.permission === "granted") { if (await pushRegister(false)) return; }
+    pushSay("فعّل الإشعارات ليصلك التنبيه على هاتفك دون فتح التطبيق.", "🔔 تفعيل الإشعارات");
+  } catch { pushSay("فعّل الإشعارات ليصلك التنبيه على هاتفك دون فتح التطبيق.", "🔔 تفعيل الإشعارات"); }
+}
 
 /* ---------- الإدارة ---------- */
 const byName = (a, b) => (a.name || "").localeCompare(b.name || "", "ar");
@@ -991,7 +1070,7 @@ function renderMark(cf){
       const id = d + "_" + s.id;
       try {
         if (abs) await deleteDoc(doc(db, "attendance", id));
-        else await setDoc(doc(db, "attendance", id), {date:d, studentId:s.id, studentName:s.name, classId:s.classId, parentEmail:s.parentEmail || "", createdAt:serverTimestamp()});
+        else await setDoc(doc(db, "attendance", id), {date:d, studentId:s.id, studentName:s.name, classId:s.classId, parentEmail:s.parentEmail || "", byRole:curRole, push:"new", createdAt:serverTimestamp()});
         $("adminErr").textContent = "";
       } catch { $("adminErr").textContent = "تعذّر تسجيل الغياب."; }
     };
@@ -1062,7 +1141,7 @@ function renderTeacher(){
       const id = d + "_" + s.id;
       try {
         if (abs) await deleteDoc(doc(db, "attendance", id));
-        else await setDoc(doc(db, "attendance", id), {date:d, studentId:s.id, studentName:s.name, classId:s.classId, parentEmail:s.parentEmail || "", createdAt:serverTimestamp()});
+        else await setDoc(doc(db, "attendance", id), {date:d, studentId:s.id, studentName:s.name, classId:s.classId, parentEmail:s.parentEmail || "", byRole:curRole, push:"new", createdAt:serverTimestamp()});
         $("tcMsg").textContent = "";
       } catch { $("tcMsg").textContent = "تعذّر الحفظ. تأكد من الاتصال وقواعد Firestore."; }
     };
@@ -1155,7 +1234,7 @@ $("btnRpCancel").onclick = () => { $("rpForm").hidden = true; rpStudent = null; 
 $("btnRpSave").onclick = async () => {
   if (!rpStudent) return;
   const kind = $("rpKind").value, text = pick("rpText", "rpTextOther");
-  const rec = {studentId:rpStudent.id, studentName:rpStudent.name, classId:rpStudent.classId, className:((myClasses.find(c => c.id === rpStudent.classId) || classes.find(c => c.id === rpStudent.classId) || {}).name) || "", parentEmail:rpStudent.parentEmail || "", kind, text, date:today(), createdAt:serverTimestamp()};
+  const rec = {studentId:rpStudent.id, studentName:rpStudent.name, classId:rpStudent.classId, className:((myClasses.find(c => c.id === rpStudent.classId) || classes.find(c => c.id === rpStudent.classId) || {}).name) || "", parentEmail:rpStudent.parentEmail || "", kind, text, date:today(), byRole:curRole, push:"new", createdAt:serverTimestamp()};
   if (kind === "grade") {
     const score = parseFloat($("rpScore").value), max = parseFloat($("rpMax").value), subject = mySubject || pick("rpSubject", "rpSubjectOther");
     if (!subject) { $("rpErr").textContent = "اكتب المادة."; return; }
@@ -1358,7 +1437,7 @@ $("btnAnnSave").onclick = async () => {
   } catch { $("annErr").textContent = "تعذّر تجهيز إحدى الصور. جرّب صورة أخرى."; btn.disabled = false; btn.textContent = "نشر الإعلان"; return; }
   try {
     const ref = doc(collection(db, "announcements")), b = writeBatch(db);
-    b.set(ref, {title, text, audience:$("annAud").value, date:today(), createdAt:serverTimestamp(), imgCount:imgs.length});
+    b.set(ref, {title, text, audience:$("annAud").value, date:today(), push:"new", createdAt:serverTimestamp(), imgCount:imgs.length});
     imgs.forEach((d, i) => b.set(doc(db, "announcements", ref.id, "images", String(i)), {data:d}));
     await b.commit();
     $("annTitle").value = ""; $("annBody").value = ""; $("annImg").value = ""; $("annErr").textContent = "";
@@ -1538,7 +1617,7 @@ $("inDate").addEventListener("change", updateOffUI);
 $("inDate").addEventListener("input", updateOffUI);
 function addCase(type, st, text, extra, byRole, teacherId){
   if (offDay(extra.date)) return Promise.reject(new Error("off-day"));
-  return setDoc(doc(collection(db, "cases")), {studentId:st.id, studentName:st.name, classId:st.classId, className:clsName(st.classId), type:type, reason:extra.reason || extra.desc || "", text:text, date:extra.date, time:extra.time, details:extra, status:"pending", by:wr(), byUid:auth.currentUser.uid, byRole:byRole, teacherId:teacherId, createdAt:serverTimestamp()});
+  return setDoc(doc(collection(db, "cases")), {studentId:st.id, studentName:st.name, classId:st.classId, className:clsName(st.classId), type:type, reason:extra.reason || extra.desc || "", text:text, date:extra.date, time:extra.time, details:extra, status:"pending", by:wr(), byUid:auth.currentUser.uid, byRole:byRole, teacherId:teacherId, push:"new", urgent:(type === "incident" || ["مرض","إصابة"].includes(extra.reason)), createdAt:serverTimestamp()});
 }
 function watchCases(uid){
   cases = []; caseDrafts = {};
@@ -1600,7 +1679,7 @@ async function reviewCase(c, status, d, btn){
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, "cases", c.id), change);
-    if (status === "approved") batch.set(doc(db, "reports", "case_" + c.id), {studentId:c.studentId, studentName:c.studentName, classId:c.classId, className:c.className, parentEmail:st.parentEmail || "", kind:"note", special:true, type:c.type, text:text, date:c.date, time:c.time, by:c.by, createdAt:serverTimestamp()});
+    if (status === "approved") batch.set(doc(db, "reports", "case_" + c.id), {studentId:c.studentId, studentName:c.studentName, classId:c.classId, className:c.className, parentEmail:st.parentEmail || "", kind:"note", special:true, type:c.type, text:text, date:c.date, time:c.time, by:c.by, byRole:"admin", push:"new", urgent:!!c.urgent, createdAt:serverTimestamp()});
     await batch.commit();
     if (status !== "pending") delete caseDrafts[c.id];
     if (status === "approved") loadIncLog();
@@ -1666,7 +1745,7 @@ function renderConfirm(){
   btn.onclick = async () => {
     btn.disabled = true;
     try {
-      await setDoc(doc(db, "confirms", t + "_" + cid), {date:t, classId:cid, teacherId:myTeacherId, teacherName:wr(), at:serverTimestamp()});
+      await setDoc(doc(db, "confirms", t + "_" + cid), {date:t, classId:cid, teacherId:myTeacherId, teacherName:wr(), push:"new", at:serverTimestamp()});
       $("tcMsg").textContent = "";
     } catch { $("tcMsg").textContent = "تعذّر تأكيد الحضور. تأكد من الاتصال وقواعد Firestore."; btn.disabled = false; }
   };
@@ -1769,7 +1848,7 @@ function renderDash(){
 }
 async function notify(x){
   try {
-    await setDoc(doc(db, "reports", "notice_" + x.key), {studentId:x.studentId, studentName:x.name, classId:x.classId, className:clsName(x.classId), parentEmail:x.parentEmail || "", kind:"note", notice:true, noticeKey:x.key,
+    await setDoc(doc(db, "reports", "notice_" + x.key), {studentId:x.studentId, studentName:x.name, classId:x.classId, className:clsName(x.classId), parentEmail:x.parentEmail || "", kind:"note", notice:true, noticeKey:x.key, byRole:curRole, push:"new",
       text:"إشعار: غياب متتالٍ لمدة " + LBL[x.level - 1] + " (من " + x.start + " إلى " + x.end + ")", date:today(), createdAt:serverTimestamp()});
   } catch { alert("تعذّر تسجيل الإشعار."); }
 }
