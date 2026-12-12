@@ -1,30 +1,18 @@
-/* مدرستي: مستقبِل الإشعارات في الخلفية (Firebase Cloud Messaging)
+/* مدرستي: مستقبِل الإشعارات في الخلفية (Web Push مباشر، دون Firebase SDK)
    المكان: جذر المستودع بجانب index.html
    الرابط النهائي: https://madrasti-aicha.github.io/madrasti/firebase-messaging-sw.js
-   ملاحظة: إعداد Firebase هنا عام وليس سرًّا (هو نفسه في index.html). لا تضع هنا أي مفتاح سري. */
-
-importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js");
-importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js");
-
-firebase.initializeApp({
-  apiKey: "AIzaSyBJvCc4cj3hEbQx4h40Yfu39AZAApkyf4Y",
-  authDomain: "madrasti-aicha-64db2.firebaseapp.com",
-  projectId: "madrasti-aicha-64db2",
-  storageBucket: "madrasti-aicha-64db2.firebasestorage.app",
-  messagingSenderId: "720639275986",
-  appId: "1:720639275986:web:5fcb970f50929418824e0b"
-});
-
-const messaging = firebase.messaging();
+   لا يحتوي هذا الملف على أي مفتاح أو سر. */
 
 /* تفعيل النسخة الجديدة فورًا عند أي تحديث للملف */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 
-/* رسائل البيانات فقط (data-only) من الـWorker: نعرض الإشعار بأنفسنا للتحكم في العاجل */
-messaging.onBackgroundMessage(payload => {
-  const d = (payload && payload.data) || {};
-  const urgent = d.urgent === "1" || d.urgent === "true";
+/* وصول إشعار: الحمولة JSON من الـWorker {title, body, tag, urgent, url} */
+self.addEventListener("push", event => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; }
+  catch (e) { d = { body: event.data ? event.data.text() : "" }; }
+  const urgent = d.urgent === true || d.urgent === "1" || d.urgent === "true";
   const title = d.title || (urgent ? "🚨 مدرستي: تنبيه عاجل" : "مدرستي");
   const options = {
     body: d.body || "",
@@ -36,7 +24,7 @@ messaging.onBackgroundMessage(payload => {
     vibrate: urgent ? [300, 150, 300, 150, 600] : [200, 100, 200],
     data: { url: d.url || "./" }
   };
-  return self.registration.showNotification(title, options);
+  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 /* الضغط على الإشعار: فتح التطبيق أو العودة إلى نافذته المفتوحة */
