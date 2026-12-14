@@ -110,9 +110,6 @@ button.small{font-size:1rem}
 <h2>🔔 إشعارات الهاتف</h2>
 <p id="pushMsg"></p>
 <button class="main" id="pushBtn" hidden></button>
-<button class="small" id="pushTestBtn" hidden>🔔 إشعار تجريبي</button>
-<button class="small" id="pushDiagBtn" hidden>🔍 تشخيص</button>
-<pre id="pushDiag" hidden style="white-space:pre-wrap;word-break:break-all;direction:ltr;text-align:left;user-select:all;font-size:.8rem;background:#f4f4f4;padding:8px;border-radius:8px"></pre>
 <details>
 <summary>إن تأخرت الإشعارات أو لم تصل (هواتف شاومي وغيرها)</summary>
 <ul>
@@ -561,7 +558,7 @@ onAuthStateChanged(auth, async user => {
 });
 
 /* ---------- إشعارات الهاتف (Web Push مباشر) ---------- */
-let pushStep = "", pushCfg = null;
+let pushStep = "", pushCfg = null, pushOn = false;
 const pushSay = (txt, btnTxt) => { $("pushMsg").textContent = txt; $("pushBtn").hidden = !btnTxt; if (btnTxt) $("pushBtn").textContent = btnTxt; };
 async function pushConfig(){
   if (pushCfg) return pushCfg;
@@ -597,12 +594,12 @@ async function pushRegister(interactive){
   const {sub} = await pushSub(cfg);
   pushStep = "حفظ الاشتراك في Firestore";
   await setDoc(doc(db, "fcmTokens", await sha256hex(sub.endpoint)), {uid:user.uid, email:(user.email || "").toLowerCase(), role:curRole, endpoint:sub.endpoint, p256dh:b64url(sub.getKey("p256dh")), auth:b64url(sub.getKey("auth")), enabled:true, ua:navigator.userAgent.slice(0, 200), updatedAt:serverTimestamp()});
-  $("pushTestBtn").hidden = false;
+  pushOn = true;
   pushSay("✅ الإشعارات مفعّلة على هذا الجهاز.", "إيقاف الإشعارات على هذا الجهاز");
   return true;
 }
 async function pushUnregister(){
-  $("pushTestBtn").hidden = true;
+  pushOn = false;
   if (!pushSupported()) return;
   const reg = await navigator.serviceWorker.getRegistration("./");
   const sub = reg && await reg.pushManager.getSubscription();
@@ -613,19 +610,14 @@ async function pushUnregister(){
 async function pushInit(role){
   const box = $("pushBox"); box.hidden = !["admin","teacher","parent"].includes(role);
   if (box.hidden) return;
-  $("pushDiagBtn").hidden = role !== "admin"; $("pushDiagBtn").onclick = pushDiag;
-  $("pushTestBtn").onclick = async () => {
-    try { const reg = await navigator.serviceWorker.ready; await reg.showNotification("مدرستي", {body:"إشعار تجريبي ✓ يعمل على هذا الجهاز", dir:"rtl", lang:"ar", vibrate:[200,100,200]}); }
-    catch (e) { pushSay("تعذّر عرض الإشعار التجريبي: " + String((e && e.message) || e).slice(0, 160), "إعادة المحاولة"); }
-  };
   $("pushBtn").onclick = async () => {
     const btn = $("pushBtn"); btn.disabled = true;
     try {
-      if (!$("pushTestBtn").hidden) { await pushUnregister(); pushSay("تم إيقاف الإشعارات على هذا الجهاز.", "🔔 تفعيل الإشعارات"); }
+      if (pushOn) { await pushUnregister(); pushSay("تم إيقاف الإشعارات على هذا الجهاز.", "🔔 تفعيل الإشعارات"); }
       else await pushRegister(true);
     } catch (e) {
       console.error("push", e);
-      pushSay("تعذّر تفعيل الإشعارات عند: " + pushStep + " — " + ((e && (e.code || e.name)) || "خطأ") + ": " + String((e && e.message) || e).slice(0, 220), "إعادة المحاولة");
+      pushSay("تعذّر تفعيل الإشعارات. تأكد من الاتصال وأعد المحاولة، وإن تكرر الخطأ فأبلغ الإدارة.", "إعادة المحاولة");
     }
     btn.disabled = false;
   };
@@ -638,24 +630,6 @@ async function pushInit(role){
     pushSay("فعّل الإشعارات ليصلك التنبيه على هاتفك دون فتح التطبيق.", "🔔 تفعيل الإشعارات");
   } catch { pushSay("فعّل الإشعارات ليصلك التنبيه على هاتفك دون فتح التطبيق.", "🔔 تفعيل الإشعارات"); }
 }
-/* تشخيص (للإدارة): حالة الإذن والاشتراك وهل حُفظ في Firestore */
-async function pushDiag(){
-  const out = $("pushDiag"); out.hidden = false; out.textContent = "";
-  const log = t => { out.textContent += t + "\n"; };
-  try {
-    const cfg = await pushConfig();
-    log("الإذن: " + Notification.permission + " | الأصل: " + location.origin);
-    log("مفتاح VAPID في push-config.json: " + (cfg.vapidKey ? cfg.vapidKey.slice(0, 12) + "…" : "غير موجود"));
-    const reg = await navigator.serviceWorker.getRegistration("./");
-    log("ملف الخدمة: " + (reg ? (reg.active ? "نشط" : "غير نشط") + " | " + reg.scope : "غير مسجّل"));
-    const sub = reg && await reg.pushManager.getSubscription();
-    if (!sub) return log("الاشتراك: لا يوجد");
-    log("الاشتراك: " + new URL(sub.endpoint).host);
-    const snap = await getDoc(doc(db, "fcmTokens", await sha256hex(sub.endpoint)));
-    log("محفوظ في Firestore: " + (snap.exists() ? "نعم (دور: " + snap.data().role + ")" : "لا"));
-  } catch (e) { log("فشل: " + ((e && (e.code || e.name)) || "") + " — " + String((e && e.message) || e).slice(0, 300)); }
-}
-
 /* ---------- الإدارة ---------- */
 const byName = (a, b) => (a.name || "").localeCompare(b.name || "", "ar");
 const LEVELS = ["التحضيري","الاولي","الثانيه","الثالثه","الرابعه","الخامسه"];
