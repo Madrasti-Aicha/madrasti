@@ -1029,7 +1029,7 @@ function watchAbsence(){
 const REASONS = ["مرض","موعد طبي","ظرف عائلي","ظرف خاص","أخرى"];
 function justText(a){ const j = a && a.justification; return j ? ("مبرَّر: " + j.reason + (j.note ? " — " + j.note : "")) : ""; }
 function justLine(a){ const j = document.createElement("small"); j.style.display = "block"; j.style.color = "#1f7a5c"; j.textContent = justText(a); return j; }
-function openJustify(a, row, btn){
+function openJustify(a, row, btn, notifyAdmin){
   btn.hidden = true;
   const f = document.createElement("div"); f.className = "row"; f.style.flexDirection = "column"; f.style.alignItems = "stretch"; f.style.gap = "8px";
   const sel = document.createElement("select"); REASONS.forEach(r => { const o = document.createElement("option"); o.value = o.textContent = r; sel.appendChild(o); });
@@ -1038,7 +1038,16 @@ function openJustify(a, row, btn){
   const save = document.createElement("button"); save.textContent = "حفظ التبرير";
   const cancel = document.createElement("button"); cancel.className = "small"; cancel.textContent = "إلغاء";
   cancel.onclick = () => { f.remove(); btn.hidden = false; };
-  save.onclick = async () => { try { await updateDoc(doc(db, "attendance", a.id), {justification:{reason:sel.value, note:note.value.trim(), at:serverTimestamp()}}); } catch { msg.textContent = "تعذّر الحفظ. تأكد من الاتصال."; } };
+  save.onclick = async () => {
+    const reason = sel.value, memo = note.value.trim();
+    try { await updateDoc(doc(db, "attendance", a.id), {justification:{reason:reason, note:memo, at:serverTimestamp()}}); }
+    catch { msg.textContent = "تعذّر الحفظ. تأكد من الاتصال."; return; }
+    /* تنبيه الإدارة (من حساب الولي فقط): مستند حدث واحد لكل غياب، وفشله لا يؤثر على حفظ التبرير */
+    if (notifyAdmin) {
+      try { await setDoc(doc(db, "events", a.id), {type:"justification", attId:a.id, studentName:a.studentName, className:String(a.className || clsName(a.classId) || "").slice(0, 80), date:a.date, reason:reason, note:memo.slice(0, 500), byRole:curRole, push:"new", createdAt:serverTimestamp()}); }
+      catch (e) { console.error("events", e); }
+    }
+  };
   const acts = document.createElement("div"); acts.className = "actions"; acts.append(save, cancel);
   f.append(sel, note, acts, msg); row.after(f);
 }
@@ -1183,7 +1192,7 @@ function startParent(user){
       const sm = document.createElement("small"); sm.textContent = "غائب يوم " + a.date;
       info.append(b, sm); row.append(info);
       if (a.justification) info.append(justLine(a));
-      else { const jb = document.createElement("button"); jb.className = "small"; jb.textContent = "تبرير الغياب"; jb.onclick = () => openJustify(a, row, jb); row.append(jb); }
+      else { const jb = document.createElement("button"); jb.className = "small"; jb.textContent = "تبرير الغياب"; jb.onclick = () => openJustify(a, row, jb, true); row.append(jb); }
       box.appendChild(row);
     });
   });
