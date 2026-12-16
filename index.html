@@ -416,6 +416,11 @@ button.small{font-size:1rem}
           <div id="csPending"></div>
           <h2 style="margin-top:18px">الحالات المرفوضة</h2>
           <div id="csRejected"></div>
+          <details id="csArchDet" style="margin-top:18px">
+            <summary><b>الحالات المؤرشفة (<span id="csArchN">0</span>)</b></summary>
+            <p><small>حالات اطّلعت عليها الإدارة دون اعتماد، فلم يُشعَر الولي بها. «استرجاع» يعيدها إلى قائمة المراجعة.</small></p>
+            <div id="csArchived"></div>
+          </details>
         </div>
         <div class="card">
           <h2>خروج استثنائي (مرض أو طارئ)</h2>
@@ -1650,14 +1655,16 @@ function watchCases(uid){
     if (uid) renderMyCases(); else { renderCases(); renderDash(); }
   }, () => { $(uid ? "tcCasesErr" : "csErr").textContent = "تعذّرت قراءة الحالات. تأكد من نشر قواعد Firestore الجديدة."; });
 }
-function caseInfo(c){
+function caseInfo(c, admin){
   const info = document.createElement("div");
   const add = (tag, txt, color) => { const e = document.createElement(tag); e.textContent = txt; e.style.display = "block"; if (color) e.style.color = color; info.appendChild(e); };
   add("b", CASE_TYPES[c.type] + " — " + c.studentName);
   add("small", [c.className, c.date, c.time].filter(Boolean).join(" · "));
   add("small", "سجّلها: " + c.by + " (" + (ROLES[c.byRole] || c.byRole) + ")");
   add("small", c.text);
-  add("small", CASE_STATUS[c.status][0] + (c.reviewedBy ? " — " + c.reviewedBy + (c.reviewedAt ? "، " + c.reviewedAt.toDate().toLocaleString("ar-DZ") : "") : ""), CASE_STATUS[c.status][1]);
+  const arch = c.archived && c.status === "pending";
+  if (arch) add("small", "👁️ تم الاطلاع من الإدارة" + (admin && c.archivedBy ? " — " + c.archivedBy + (c.archivedAt ? "، " + c.archivedAt.toDate().toLocaleString("ar-DZ") : "") : ""), "#6b7280");
+  else add("small", CASE_STATUS[c.status][0] + (c.reviewedBy ? " — " + c.reviewedBy + (c.reviewedAt ? "، " + c.reviewedAt.toDate().toLocaleString("ar-DZ") : "") : ""), CASE_STATUS[c.status][1]);
   if (c.adminNote) add("small", "ملاحظة الإدارة: " + c.adminNote);
   return info;
 }
@@ -1668,11 +1675,19 @@ function renderMyCases(){
   cases.forEach(c => { const r = document.createElement("div"); r.className = "row"; r.appendChild(caseInfo(c)); box.appendChild(r); });
 }
 function renderCases(){
-  const pend = $("csPending"), rej = $("csRejected"); pend.textContent = ""; rej.textContent = "";
-  const waiting = cases.filter(c => c.status === "pending"), refused = cases.filter(c => c.status === "rejected");
+  const pend = $("csPending"), rej = $("csRejected"), arc = $("csArchived"); pend.textContent = ""; rej.textContent = ""; arc.textContent = "";
+  const waiting = cases.filter(c => c.status === "pending" && !c.archived), refused = cases.filter(c => c.status === "rejected"), archived = cases.filter(c => c.status === "pending" && c.archived);
+  $("csArchN").textContent = archived.length;
   if (!waiting.length) emptyList(pend, "لا توجد حالات قيد المراجعة.");
   if (!refused.length) emptyList(rej, "لا توجد.");
-  refused.forEach(c => { const r = document.createElement("div"); r.className = "row"; r.appendChild(caseInfo(c)); rej.appendChild(r); });
+  if (!archived.length) emptyList(arc, "لا توجد حالات مؤرشفة.");
+  refused.forEach(c => { const r = document.createElement("div"); r.className = "row"; r.appendChild(caseInfo(c, true)); rej.appendChild(r); });
+  archived.forEach(c => {
+    const r = document.createElement("div"); r.className = "row"; r.style.cssText = "flex-direction:column;align-items:stretch;gap:8px";
+    const acts = document.createElement("div"); acts.className = "actions";
+    const b = document.createElement("button"); b.className = "small"; b.textContent = "استرجاع"; b.onclick = () => archiveCase(c, false, b); acts.appendChild(b);
+    r.append(caseInfo(c, true), acts); arc.appendChild(r);
+  });
   waiting.forEach(c => {
     const r = document.createElement("div"); r.className = "row"; r.style.cssText = "flex-direction:column;align-items:stretch;gap:8px";
     const d = caseDrafts[c.id] || (caseDrafts[c.id] = {text:c.text, note:c.adminNote || ""});
@@ -1680,12 +1695,17 @@ function renderCases(){
     const lbl = document.createElement("small"); lbl.textContent = "النص الذي سيصل الولي (يمكن تعديله):";
     const note = document.createElement("input"); note.placeholder = "ملاحظة إدارية (لا تظهر للولي)"; note.value = d.note; note.oninput = () => d.note = note.value;
     const acts = document.createElement("div"); acts.className = "actions";
-    [["اعتماد","approved"],["حفظ التعديل","pending"],["رفض","rejected"]].forEach(([label, status]) => {
+    [["اعتماد","approved"],["حفظ التعديل","pending"],["تم الاطلاع / أرشفة","archive"],["رفض","rejected"]].forEach(([label, status]) => {
       const b = document.createElement("button"); b.className = status === "rejected" ? "small danger" : "small"; b.textContent = label;
-      b.onclick = () => reviewCase(c, status, d, b); acts.appendChild(b);
+      b.onclick = () => status === "archive" ? archiveCase(c, true, b) : reviewCase(c, status, d, b); acts.appendChild(b);
     });
-    r.append(caseInfo(c), lbl, txt, note, acts); pend.appendChild(r);
+    r.append(caseInfo(c, true), lbl, txt, note, acts); pend.appendChild(r);
   });
+}
+async function archiveCase(c, on, btn){
+  const err = $("csErr"); err.textContent = ""; btn.disabled = true;
+  try { await updateDoc(doc(db, "cases", c.id), on ? {archived:true, archivedBy:wr(), archivedAt:serverTimestamp()} : {archived:false}); }
+  catch { err.textContent = "تعذّر الحفظ. تأكد من الاتصال وقواعد Firestore."; btn.disabled = false; }
 }
 async function reviewCase(c, status, d, btn){
   const err = $("csErr"), text = d.text.trim(), adminNote = d.note.trim(); err.textContent = "";
@@ -1830,7 +1850,7 @@ function renderDash(){
   $("dsAbs").textContent = school ? nAbs : "—";
   $("dsRate").textContent = school && total ? Math.floor((total - nAbs) * 1000 / total) / 10 + "%" : "—";
   box.textContent = "";
-  const waiting = cases.filter(x => x.status === "pending").length;
+  const waiting = cases.filter(x => x.status === "pending" && !x.archived).length;
   if (waiting) {
     const go = document.createElement("button"); go.className = "main"; go.textContent = "⚠️ " + waiting + " حالة قيد المراجعة — اضغط للمراجعة";
     go.onclick = () => [...$("tabs").children].find(b => b.dataset.tab === "tabInc").click(); box.appendChild(go);
@@ -1950,7 +1970,7 @@ async function syncEmailRoles(){
 }
 
 /* النسخة الاحتياطية */
-const BK_COLS = ["users","classes","students","teachers","attendance","reports","announcements","settings"];
+const BK_COLS = ["users","classes","students","teachers","attendance","reports","cases","announcements","settings"];
 function ser(v){
   if (v && typeof v.toDate === "function") return {__ts: v.toDate().toISOString()};
   if (Array.isArray(v)) return v.map(ser);
@@ -2004,7 +2024,7 @@ $("bkFile").onchange = async e => {
         if (__images) for (const im of __images) { const {id: iid, ...ii} = im; ops.push([doc(db, name, id, "images", iid), des(ii)]); }
       }
     }
-    const guarded = ([r]) => /^(attendance|reports)\//.test(r.path);
+    const guarded = ([r]) => /^(attendance|reports|cases)\//.test(r.path);
     const plain = ops.filter(o => !guarded(o)), single = ops.filter(guarded);
     for (let i = 0; i < plain.length; i += 400) {
       const bt = writeBatch(db);
