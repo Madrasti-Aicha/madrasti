@@ -418,7 +418,7 @@ button.small{font-size:1rem}
           <div id="csRejected"></div>
           <details id="csArchDet" style="margin-top:18px">
             <summary><b>الحالات المؤرشفة (<span id="csArchN">0</span>)</b></summary>
-            <p><small>حالات اطّلعت عليها الإدارة دون اعتماد، فلم يُشعَر الولي بها. «استرجاع» يعيدها إلى قائمة المراجعة.</small></p>
+            <p><small>حالات (قيد المراجعة أو مرفوضة) أخفتها الإدارة من قوائمها بعد الاطلاع عليها، ولا يُشعَر الولي بأي منها. «استرجاع» يعيد الحالة إلى قسمها الأصلي.</small></p>
             <div id="csArchived"></div>
           </details>
         </div>
@@ -1662,9 +1662,10 @@ function caseInfo(c, admin){
   add("small", [c.className, c.date, c.time].filter(Boolean).join(" · "));
   add("small", "سجّلها: " + c.by + " (" + (ROLES[c.byRole] || c.byRole) + ")");
   add("small", c.text);
-  const arch = c.archived && c.status === "pending";
-  if (arch) add("small", "👁️ تم الاطلاع من الإدارة" + (admin && c.archivedBy ? " — " + c.archivedBy + (c.archivedAt ? "، " + c.archivedAt.toDate().toLocaleString("ar-DZ") : "") : ""), "#6b7280");
-  else add("small", CASE_STATUS[c.status][0] + (c.reviewedBy ? " — " + c.reviewedBy + (c.reviewedAt ? "، " + c.reviewedAt.toDate().toLocaleString("ar-DZ") : "") : ""), CASE_STATUS[c.status][1]);
+  const statusTxt = CASE_STATUS[c.status][0] + (c.reviewedBy ? " — " + c.reviewedBy + (c.reviewedAt ? "، " + c.reviewedAt.toDate().toLocaleString("ar-DZ") : "") : "");
+  if (c.archived && c.status === "pending" && !admin) add("small", "👁️ تم الاطلاع من الإدارة", "#6b7280");
+  else add("small", statusTxt, CASE_STATUS[c.status][1]);
+  if (admin && c.archived) add("small", "🗄️ أرشفها: " + (c.archivedBy || "—") + (c.archivedAt ? "، " + c.archivedAt.toDate().toLocaleString("ar-DZ") : ""), "#6b7280");
   if (c.adminNote) add("small", "ملاحظة الإدارة: " + c.adminNote);
   return info;
 }
@@ -1676,12 +1677,17 @@ function renderMyCases(){
 }
 function renderCases(){
   const pend = $("csPending"), rej = $("csRejected"), arc = $("csArchived"); pend.textContent = ""; rej.textContent = ""; arc.textContent = "";
-  const waiting = cases.filter(c => c.status === "pending" && !c.archived), refused = cases.filter(c => c.status === "rejected"), archived = cases.filter(c => c.status === "pending" && c.archived);
+  const waiting = cases.filter(c => c.status === "pending" && !c.archived), refused = cases.filter(c => c.status === "rejected" && !c.archived), archived = cases.filter(c => c.archived && (c.status === "pending" || c.status === "rejected"));
   $("csArchN").textContent = archived.length;
   if (!waiting.length) emptyList(pend, "لا توجد حالات قيد المراجعة.");
   if (!refused.length) emptyList(rej, "لا توجد.");
   if (!archived.length) emptyList(arc, "لا توجد حالات مؤرشفة.");
-  refused.forEach(c => { const r = document.createElement("div"); r.className = "row"; r.appendChild(caseInfo(c, true)); rej.appendChild(r); });
+  refused.forEach(c => {
+    const r = document.createElement("div"); r.className = "row"; r.style.cssText = "flex-direction:column;align-items:stretch;gap:8px";
+    const acts = document.createElement("div"); acts.className = "actions";
+    const b = document.createElement("button"); b.className = "small"; b.textContent = "تم الاطلاع / أرشفة"; b.onclick = () => archiveCase(c, true, b); acts.appendChild(b);
+    r.append(caseInfo(c, true), acts); rej.appendChild(r);
+  });
   archived.forEach(c => {
     const r = document.createElement("div"); r.className = "row"; r.style.cssText = "flex-direction:column;align-items:stretch;gap:8px";
     const acts = document.createElement("div"); acts.className = "actions";
