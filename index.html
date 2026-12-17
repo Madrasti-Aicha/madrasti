@@ -1241,9 +1241,9 @@ function openReport(s){
   $("rpForm").scrollIntoView({behavior:"smooth", block:"start"});
   listen("rpS", query(collection(db, "reports"), where("studentId", "==", s.id)), snap => {
     const box = $("rpHist"); box.textContent = "";
-    const list = snap.docs.map(x => ({id:x.id, ...x.data()})).sort(byDate);
+    const list = sortAnn(snap.docs.map(x => ({id:x.id, ...x.data()})));
     if (!list.length) return emptyP(box, "لا توجد سجلات لهذا التلميذ بعد.");
-    list.forEach(r => box.appendChild(repRow(r, false, true)));
+    clampList(box, "rp_" + s.id, list, r => repRow(r, false, true), 5);
   });
 }
 const pick = (sel, oth) => $(sel).value === "__other" ? $(oth).value.trim() : $(sel).value;
@@ -1699,7 +1699,10 @@ function emptyList(box, txt){ const p = document.createElement("p"); p.className
 function renderMyCases(){
   const box = $("tcCases"); box.textContent = "";
   if (!cases.length) return emptyList(box, "لم تسجّل أي حالة.");
-  cases.forEach(c => { const r = document.createElement("div"); r.className = "row"; r.appendChild(caseInfo(c)); box.appendChild(r); });
+  // يبقى ظاهراً: كل ما هو قيد المراجعة (غير المطّلع عليه)، وأحدث 5 من بقية الحالات
+  const open = c => c.status === "pending" && !c.archived;
+  const shown = new Set(cases.filter(c => !open(c)).slice(0, 5));
+  clampList(box, "tcCases", cases, c => { const r = document.createElement("div"); r.className = "row"; r.appendChild(caseInfo(c)); return r; }, 0, c => open(c) || shown.has(c));
 }
 function renderCases(){
   const pend = $("csPending"), rej = $("csRejected"), arc = $("csArchived"); pend.textContent = ""; rej.textContent = ""; arc.textContent = "";
