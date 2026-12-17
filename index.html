@@ -210,6 +210,7 @@ button.small{font-size:1rem}
 <button data-tab="tabStats" style="--c:#0891b2">📊 التقارير</button>
 <button data-tab="tabInc" style="--c:#b45309">🚑 الحوادث والخروج</button>
         <button data-tab="tabUsers" style="--c:#475569">👤 الحسابات</button>
+        <button data-tab="tabTs" style="--c:#0369a1">📄 الكشوف المختومة</button>
       </div>
       <p class="err" id="adminErr"></p>
 
@@ -462,6 +463,22 @@ button.small{font-size:1rem}
         <div class="card">
           <h2>سجل الحوادث والخروج</h2>
           <div id="incLog"></div>
+        </div>
+      </div>
+      <div id="tabTs" hidden>
+        <div class="card">
+          <h2>الكشوف المختومة</h2>
+          <p id="tsaInfo"></p>
+          <div id="tsaPanel" hidden>
+            <h3 id="tsaTarget"></h3>
+            <label>نوع النسخة<select id="tsaKind"><option value="">— اختر —</option><option value="official">نسخة رسمية مختومة (صورة الكشف الورقي)</option><option value="copy">نسخة للاطلاع (بدون ختم)</option></select></label>
+            <label>صورة الكشف (حتى صفحتين) — اختر من المعرض<input type="file" id="tsaFile" accept="image/*" multiple></label>
+            <div id="tsaPrev"></div>
+            <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="tsaOk" style="width:auto"> تأكدت أن الكشف يخص هذا التلميذ وهذا الفصل</label>
+            <div class="formbtns"><button class="main" id="tsaSend">إرسال إلى الولي</button><button id="tsaCancel">إلغاء</button></div>
+            <p class="err" id="tsaMsg"></p>
+          </div>
+          <div id="tsaList"></div>
         </div>
       </div>
       <div id="tabUsers" hidden>
@@ -1208,15 +1225,7 @@ function renderTs(){
   const box = $("tsList"); box.textContent = "";
   const sec = r => (r.requestedAt && r.requestedAt.seconds) || Date.now() / 1000;
   const list = [...tsReqs].sort((a, b) => sec(b) - sec(a));
-  clampList(box, "tsList", list, r => {
-    const row = document.createElement("div"); row.className = "row";
-    const info = document.createElement("div");
-    const b = document.createElement("b"); b.textContent = r.studentName || (tsKids.find(k => k.id === r.studentId) || {}).name || "تلميذ";
-    const sm = document.createElement("small"); sm.textContent = [TS_TERMS[r.term], r.year].filter(Boolean).join(" · ");
-    const st = document.createElement("span"); st.textContent = r.status === "sent" ? "✅ تم الإرسال" : "⏳ قيد الانتظار";
-    info.append(b, sm); row.append(info, st);
-    return row;
-  }, 5);
+  clampList(box, "tsList", list, r => tsRow(r, false), 5);
   renderTsBtn();
 }
 $("tsStudent").onchange = $("tsTerm").onchange = () => { $("tsMsg").textContent = ""; renderTsBtn(); };
@@ -1234,10 +1243,136 @@ $("btnTs").onclick = async () => {
   tsBusy = false; renderTsBtn();
 };
 
+/* ---- عرض الكشف (ولي وإدارة) ---- */
+const TS_KIND = {official:"نسخة رسمية مختومة", copy:"نسخة للاطلاع (بدون ختم)"};
+const tsOpen = new Set(); let tsCache = {};
+async function tsPages(r){   // تُقرأ الصفحات عند الضغط فقط
+  const key = r.id + "|" + ((r.sentAt && r.sentAt.seconds) || 0);
+  if (tsCache[r.id] && tsCache[r.id].key === key) return tsCache[r.id].pages;
+  const snap = await getDocs(collection(db, "transcripts", r.id, "pages"));
+  const pages = snap.docs.map(d => ({n:d.data().n || 0, data:d.data().data})).sort((a, b) => a.n - b.n);
+  tsCache[r.id] = {key, pages}; return pages;
+}
+async function tsFill(r, view){
+  const pages = await tsPages(r); view.textContent = "";
+  if (!pages.length) { view.textContent = "لا توجد صفحات."; return; }
+  pages.forEach((p, i) => {
+    const img = document.createElement("img"); img.src = p.data; img.alt = "كشف النقاط"; img.style.cssText = "width:100%;margin-top:8px;border:1px solid var(--line);border-radius:8px";
+    const a = document.createElement("a"); a.href = p.data; a.download = "كشف-" + (r.studentName || "تلميذ") + "-" + (TS_TERMS[r.term] || "") + (pages.length > 1 ? "-" + (i + 1) : "") + ".jpg";
+    a.className = "small"; a.textContent = "حفظ الصورة"; a.style.cssText = "display:inline-block;margin:6px 0;padding:6px 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none;color:inherit";
+    view.append(img, a);
+  });
+}
+function tsRow(r, admin){
+  const row = document.createElement("div"); row.className = "row"; row.style.flexWrap = "wrap";
+  const info = document.createElement("div");
+  const b = document.createElement("b"); b.textContent = (r.studentName || (tsKids.find(k => k.id === r.studentId) || {}).name || "تلميذ") + (admin && r.className ? " — " + r.className : "");
+  const sm = document.createElement("small"); sm.textContent = [TS_TERMS[r.term], r.year, r.status === "sent" && TS_KIND[r.kind]].filter(Boolean).join(" · ");
+  info.append(b, document.createElement("br"), sm);
+  const acts = document.createElement("div"); acts.style.cssText = "display:flex;gap:6px;align-items:center";
+  const st = document.createElement("span"); st.textContent = r.status === "sent" ? "✅ تم الإرسال" : "⏳ قيد الانتظار"; acts.append(st);
+  const view = document.createElement("div"); view.style.width = "100%"; view.hidden = true;
+  if (r.status === "sent") {
+    const vb = document.createElement("button"); vb.type = "button"; vb.className = "small"; vb.textContent = "عرض";
+    const paint = async () => {
+      vb.disabled = true; vb.textContent = "جارٍ التحميل…";
+      try { await tsFill(r, view); vb.textContent = "إخفاء"; }
+      catch { tsOpen.delete(r.id); view.textContent = "تعذّر تحميل الكشف."; vb.textContent = "عرض"; }
+      view.hidden = false; vb.disabled = false;
+    };
+    vb.onclick = () => {
+      if (tsOpen.has(r.id)) { tsOpen.delete(r.id); view.hidden = true; view.textContent = ""; vb.textContent = "عرض"; }
+      else { tsOpen.add(r.id); paint(); }
+    };
+    acts.append(vb);
+    if (tsOpen.has(r.id)) paint();
+  }
+  if (admin) {
+    const ub = document.createElement("button"); ub.type = "button"; ub.className = "small main";
+    ub.textContent = r.status === "sent" ? "استبدال" : "رفع الكشف"; ub.onclick = () => tsaSelect(r); acts.append(ub);
+  }
+  row.append(info, acts, view); return row;
+}
+
+/* ---- الإدارة: قائمة الطلبات ورفع الصور ---- */
+let tsAll = [], tsSel = null, tsImgs = [], tsSyncing = false;
+const tsSec = (r, f) => (r[f] && r[f].seconds) || Date.now() / 1000;
+function renderTsAdmin(){
+  const pend = tsAll.filter(r => r.status !== "sent").sort((a, b) => tsSec(a, "requestedAt") - tsSec(b, "requestedAt"));
+  const sent = tsAll.filter(r => r.status === "sent").sort((a, b) => tsSec(b, "sentAt") - tsSec(a, "sentAt"));
+  $("tsaInfo").textContent = pend.length ? "طلبات بانتظار الإرسال: " + pend.length : "لا توجد طلبات بانتظار الإرسال.";
+  const box = $("tsaList"); box.textContent = "";
+  const shown = new Set(sent.slice(0, 5));
+  clampList(box, "tsAdm", [...pend, ...sent], r => tsRow(r, true), 0, r => r.status !== "sent" || shown.has(r));
+}
+function tsaSync(){   // يُحدّث بريد الولي داخل الطلبات إذا تغيّر في ملف التلميذ
+  if (tsSyncing || !stReady) return;
+  const fix = tsAll.filter(r => { const st = students.find(x => x.id === r.studentId); return st && (st.parentEmail || "").toLowerCase() !== (r.parentEmail || "").toLowerCase(); });
+  if (!fix.length) return;
+  tsSyncing = true;
+  const b = writeBatch(db);
+  fix.slice(0, 400).forEach(r => b.update(doc(db, "transcripts", r.id), {parentEmail:(students.find(x => x.id === r.studentId).parentEmail || "").toLowerCase()}));
+  b.commit().catch(() => {}).finally(() => { tsSyncing = false; });
+}
+function tsaOpenTab(){
+  if (!live.tsA) { tsAll = []; tsCache = {}; tsOpen.clear(); tsaReset();
+    listen("tsA", collection(db, "transcripts"), snap => { tsAll = snap.docs.map(x => ({id:x.id, ...x.data()})); renderTsAdmin(); tsaSync(); }); }
+  renderTsAdmin(); tsaSync();
+}
+$("tabs").addEventListener("click", e => {
+  const t = e.target.dataset && e.target.dataset.tab; if (!t) return;
+  $("tabTs").hidden = t !== "tabTs"; if (t === "tabTs") tsaOpenTab();
+});
+function tsaReset(){ tsSel = null; tsImgs = []; $("tsaPanel").hidden = true; $("tsaPrev").textContent = ""; $("tsaFile").value = ""; $("tsaKind").value = ""; $("tsaOk").checked = false; $("tsaMsg").textContent = ""; }
+function tsaState(){ $("tsaSend").disabled = !(tsSel && tsImgs.length && $("tsaKind").value && $("tsaOk").checked); }
+function tsaSelect(r){
+  tsaReset(); tsSel = r; $("tsaPanel").hidden = false;
+  $("tsaTarget").textContent = (r.status === "sent" ? "استبدال كشف: " : "كشف: ") + (r.studentName || "") + " — " + (r.className || "") + " — " + (TS_TERMS[r.term] || "") + " " + (r.year || "");
+  tsaState(); $("tsaPanel").scrollIntoView({block:"start"});
+}
+async function tsShrink(file){   // ≈1600px على الضلع الأطول، وحجم الصفحة نحو 340KB أو أقل
+  const bmp = await createImageBitmap(file);
+  let w = bmp.width, h = bmp.height; const m = 1600 / Math.max(w, h); if (m < 1) { w = Math.round(w * m); h = Math.round(h * m); }
+  const c = document.createElement("canvas"), x = c.getContext("2d");
+  for (let sc = 1; sc > 0.5; sc *= 0.85) {
+    c.width = Math.round(w * sc); c.height = Math.round(h * sc);
+    x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+    for (const q of [0.8, 0.7, 0.6, 0.5]) { const out = c.toDataURL("image/jpeg", q); if (out.length <= 450000) return out; }
+  }
+  throw new Error("big");
+}
+$("tsaFile").onchange = async () => {
+  const files = [...$("tsaFile").files].slice(0, 2); tsImgs = []; $("tsaPrev").textContent = ""; $("tsaMsg").textContent = "";
+  if ($("tsaFile").files.length > 2) $("tsaMsg").textContent = "أُخذت أول صفحتين فقط.";
+  for (const f of files) {
+    try { tsImgs.push(await tsShrink(f)); }
+    catch { $("tsaMsg").textContent = "تعذّر تجهيز إحدى الصور، جرّب صورة أخرى."; }
+  }
+  tsImgs.forEach((d, i) => {
+    const img = document.createElement("img"); img.src = d; img.style.cssText = "width:48%;margin:4px;border:1px solid var(--line);border-radius:8px";
+    const cap = document.createElement("small"); cap.textContent = " صفحة " + (i + 1) + " — " + Math.round(d.length * 0.75 / 1024) + "KB";
+    $("tsaPrev").append(img, cap);
+  });
+  tsaState();
+};
+$("tsaKind").onchange = $("tsaOk").onchange = tsaState;
+$("tsaCancel").onclick = tsaReset;
+$("tsaSend").onclick = async () => {
+  if (!tsSel || !tsImgs.length) return;
+  const r = tsSel, kind = $("tsaKind").value; $("tsaSend").disabled = true; $("tsaMsg").textContent = "جارٍ الإرسال…";
+  try {
+    const b = writeBatch(db);
+    [1, 2].forEach(n => { const ref = doc(db, "transcripts", r.id, "pages", String(n));
+      if (n <= tsImgs.length) b.set(ref, {n, data:tsImgs[n - 1], createdAt:serverTimestamp()}); else b.delete(ref); });
+    b.update(doc(db, "transcripts", r.id), {status:"sent", kind, pageCount:tsImgs.length, sentAt:serverTimestamp(), sentBy:(auth.currentUser.email || "").toLowerCase()});
+    await b.commit(); delete tsCache[r.id]; tsaReset();
+  } catch (e) { $("tsaMsg").textContent = "تعذّر الإرسال (" + (e.code || e.message) + ")."; tsaState(); }
+};
+
 /* فضاء الولي */
 function startParent(user){
   /* الكشف المختوم: الأبناء والطلبات */
-  tsKids = []; tsReqs = []; $("tsMsg").textContent = ""; renderTs();
+  tsKids = []; tsReqs = []; tsCache = {}; tsOpen.clear(); $("tsMsg").textContent = ""; renderTs();
   const tsMail = (user.email || "").toLowerCase();
   listen("tsK", query(collection(db, "students"), where("parentEmail", "==", tsMail)), snap => {
     tsKids = snap.docs.map(x => ({id:x.id, ...x.data()})); renderTs();
