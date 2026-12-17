@@ -713,13 +713,13 @@ async function loadRpt(){
   const total = rptData.reduce((n, r) => n + r.days, 0), just = rptData.reduce((n, r) => n + r.just, 0);
   $("rptSummary").textContent = rptData.length ? (rptData.length + " تلميذ غائب، مجموع الغيابات " + total + " (مبرَّرة " + just + "، غير مبرَّرة " + (total - just) + ")") : "لا غياب مسجّل في هذا الشهر.";
   const box = $("rptList"); box.textContent = "";
-  rptData.forEach(r => {
+  clampList(box, "rpt_" + m + "_" + cf, rptData, r => {   // للعرض فقط: الملخص وCSV يعتمدان على rptData كاملة
     const row = document.createElement("div"); row.className = "row";
     const info = document.createElement("div"), b = document.createElement("b"), sm = document.createElement("small");
     b.textContent = r.name; sm.textContent = r.cls; info.append(b, sm);
     const cnt = document.createElement("span"); cnt.textContent = r.days + " يوم" + (r.just ? " (مبرَّر " + r.just + ")" : "");
-    row.append(info, cnt); box.appendChild(row);
-  });
+    row.append(info, cnt); return row;
+  }, 10);
 }
 
 /* الحوادث والخروج الاستثنائي */
