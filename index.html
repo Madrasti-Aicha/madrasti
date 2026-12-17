@@ -774,7 +774,7 @@ async function loadIncLog(){
   const rows = snap.docs.map(d => ({id:d.id, ...d.data()})).sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
   box.textContent = "";
   if (!rows.length) { box.textContent = "لا يوجد شيء مسجّل بعد."; return; }
-  rows.forEach(r => {
+  clampList(box, "incLog", rows, r => {
     const row = document.createElement("div"); row.className = "row";
     const info = document.createElement("div"), b = document.createElement("b"), sm = document.createElement("small");
     b.textContent = (r.type === "incident" ? "🚑 حادث — " : "🏥 خروج — ") + r.studentName;
@@ -783,8 +783,8 @@ async function loadIncLog(){
     info.append(b, sm, tx);
     const del = document.createElement("button"); del.className = "small danger"; del.textContent = "حذف";
     del.onclick = async () => { if (!confirm("حذف هذا السجل؟")) return; try { await deleteDoc(doc(db, "reports", r.id)); loadIncLog(); } catch { alert("تعذّر الحذف."); } };
-    row.append(info, del); box.appendChild(row);
-  });
+    row.append(info, del); return row;
+  }, 5);
 }
 
 $("rptMonth").onchange = loadRpt; $("rptClass").onchange = loadRpt;
@@ -1275,10 +1275,10 @@ $("btnRpSave").onclick = async () => {
 
 function renderAllReports(){
   const cf = $("rpClass").value, box = $("rpAll"); box.textContent = "";
-  const list = allReports.filter(r => !cf || r.classId === cf).sort(byDate);
+  const list = sortAnn(allReports.filter(r => !cf || r.classId === cf));
   $("rpCount").textContent = list.length + " سجل";
   if (!list.length) return emptyP(box, "لا توجد سجلات.");
-  list.forEach(r => box.appendChild(repRow(r, true, true)));
+  clampList(box, "adRep_" + cf, list, r => repRow(r, true, true), 5);
 }
 $("rpClass").onchange = renderAllReports;
 
@@ -1475,7 +1475,7 @@ function renderAdminAnn(){
   const box = $("annAll"); box.textContent = "";
   const l = sortAnn(allAnn.slice());
   if (!l.length) return emptyP(box, "لا توجد إعلانات.");
-  l.forEach(a => box.appendChild(annRow(a, true)));
+  clampList(box, "adAnn", l, a => annRow(a, true), 3);
 }
 $("btnAnnSave").onclick = async () => {
   const title = $("annTitle").value.trim(), text = $("annBody").value.trim();
@@ -1711,18 +1711,18 @@ function renderCases(){
   if (!waiting.length) emptyList(pend, "لا توجد حالات قيد المراجعة.");
   if (!refused.length) emptyList(rej, "لا توجد.");
   if (!archived.length) emptyList(arc, "لا توجد حالات مؤرشفة.");
-  refused.forEach(c => {
+  clampList(rej, "csRej", refused, c => {
     const r = document.createElement("div"); r.className = "row"; r.style.cssText = "flex-direction:column;align-items:stretch;gap:8px";
     const acts = document.createElement("div"); acts.className = "actions";
     const b = document.createElement("button"); b.className = "small"; b.textContent = "تم الاطلاع / أرشفة"; b.onclick = () => archiveCase(c, true, b); acts.appendChild(b);
-    r.append(caseInfo(c, true), acts); rej.appendChild(r);
-  });
-  archived.forEach(c => {
+    r.append(caseInfo(c, true), acts); return r;
+  }, 5);
+  clampList(arc, "csArc", archived, c => {
     const r = document.createElement("div"); r.className = "row"; r.style.cssText = "flex-direction:column;align-items:stretch;gap:8px";
     const acts = document.createElement("div"); acts.className = "actions";
     const b = document.createElement("button"); b.className = "small"; b.textContent = "استرجاع"; b.onclick = () => archiveCase(c, false, b); acts.appendChild(b);
-    r.append(caseInfo(c, true), acts); arc.appendChild(r);
-  });
+    r.append(caseInfo(c, true), acts); return r;
+  }, 5);
   waiting.forEach(c => {
     const r = document.createElement("div"); r.className = "row"; r.style.cssText = "flex-direction:column;align-items:stretch;gap:8px";
     const d = caseDrafts[c.id] || (caseDrafts[c.id] = {text:c.text, note:c.adminNote || ""});
