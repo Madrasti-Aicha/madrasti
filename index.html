@@ -190,6 +190,12 @@ button.small{font-size:1rem}
       <label>التلميذ<select id="pkStudent"></select></label>
       <label>الفصل<select id="pkTerm"><option value="الفصل الأول">الفصل الأول</option><option value="الفصل الثاني">الفصل الثاني</option><option value="الفصل الثالث">الفصل الثالث</option></select></label>
       <div class="formbtns"><button class="main" id="btnPk">عرض الكشف</button></div>
+      <h2 style="margin-top:18px">الكشف المختوم</h2>
+      <label>التلميذ<select id="tsStudent"></select></label>
+      <label>الفصل<select id="tsTerm"><option value="1">الفصل الأول</option><option value="2">الفصل الثاني</option><option value="3">الفصل الثالث</option></select></label>
+      <div class="formbtns"><button class="main" id="btnTs">طلب نسخة من كشف النقاط</button></div>
+      <p class="err" id="tsMsg"></p>
+      <div id="tsList"></div>
     </div>
 
     <div id="admin" hidden>
@@ -1182,8 +1188,63 @@ function renderTeacher(){
 $("tcClass").onchange = watchTeacher;
 $("tcDate").onchange = watchTeacher;
 
+/* ===== الكشف المختوم (فضاء الولي) ===== */
+let tsKids = [], tsReqs = [], tsBusy = false;
+const TS_TERMS = {1:"الفصل الأول", 2:"الفصل الثاني", 3:"الفصل الثالث"};
+function tsYear(){   // السنة الدراسية تبدأ في سبتمبر، بنفس حساب القواعد (UTC)
+  const n = new Date(), y = n.getUTCMonth() >= 8 ? n.getUTCFullYear() : n.getUTCFullYear() - 1;
+  return y + "-" + (y + 1);
+}
+const tsId = () => $("tsStudent").value + "_" + tsYear() + "_" + $("tsTerm").value;
+function renderTsBtn(){
+  const done = tsReqs.some(r => r.id === tsId());
+  $("btnTs").disabled = tsBusy || done || !$("tsStudent").value;
+  $("btnTs").textContent = done ? "سبق طلب كشف هذا الفصل" : "طلب نسخة من كشف النقاط";
+}
+function renderTs(){
+  const sel = $("tsStudent"), keep = sel.value; sel.textContent = "";
+  tsKids.forEach(k => sel.add(new Option(k.name, k.id)));
+  if (tsKids.some(k => k.id === keep)) sel.value = keep;
+  const box = $("tsList"); box.textContent = "";
+  const sec = r => (r.requestedAt && r.requestedAt.seconds) || Date.now() / 1000;
+  const list = [...tsReqs].sort((a, b) => sec(b) - sec(a));
+  clampList(box, "tsList", list, r => {
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = r.studentName || (tsKids.find(k => k.id === r.studentId) || {}).name || "تلميذ";
+    const sm = document.createElement("small"); sm.textContent = [TS_TERMS[r.term], r.year].filter(Boolean).join(" · ");
+    const st = document.createElement("span"); st.textContent = r.status === "sent" ? "✅ تم الإرسال" : "⏳ قيد الانتظار";
+    info.append(b, sm); row.append(info, st);
+    return row;
+  }, 5);
+  renderTsBtn();
+}
+$("tsStudent").onchange = $("tsTerm").onchange = () => { $("tsMsg").textContent = ""; renderTsBtn(); };
+$("btnTs").onclick = async () => {
+  const k = tsKids.find(x => x.id === $("tsStudent").value);
+  if (!k || tsBusy) return;
+  const id = tsId(), term = Number($("tsTerm").value);
+  tsBusy = true; $("tsMsg").textContent = ""; renderTsBtn();
+  try {
+    const c = await getDoc(doc(db, "classes", k.classId));
+    await setDoc(doc(db, "transcripts", id), {studentId:k.id, studentName:k.name, classId:k.classId,
+      className:String((c.exists() && c.data().name) || "").slice(0, 80), parentEmail:k.parentEmail,
+      year:tsYear(), term, status:"pending", requestedAt:serverTimestamp()});
+  } catch (e) { $("tsMsg").textContent = "تعذّر إرسال الطلب (" + (e.code || e.message) + ")."; }
+  tsBusy = false; renderTsBtn();
+};
+
 /* فضاء الولي */
 function startParent(user){
+  /* الكشف المختوم: الأبناء والطلبات */
+  tsKids = []; tsReqs = []; $("tsMsg").textContent = ""; renderTs();
+  const tsMail = (user.email || "").toLowerCase();
+  listen("tsK", query(collection(db, "students"), where("parentEmail", "==", tsMail)), snap => {
+    tsKids = snap.docs.map(x => ({id:x.id, ...x.data()})); renderTs();
+  });
+  listen("tsR", query(collection(db, "transcripts"), where("parentEmail", "==", tsMail)), snap => {
+    tsReqs = snap.docs.map(x => ({id:x.id, ...x.data()})); renderTs();
+  });
   listenAnn("parents");
   loadSchool();
   listen("pA", query(collection(db, "attendance"), where("parentEmail", "==", (user.email || "").toLowerCase())), snap => {
