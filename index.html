@@ -502,7 +502,7 @@ $("btnLogin").onclick = async () => {
 };
 $("btnOut").onclick = async () => { try { await pushUnregister(); } catch {} signOut(auth); };
 
-function stopAll(){ stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; mySubject = ""; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
+function stopAll(){ openLists.clear(); stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; mySubject = ""; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
 
 onAuthStateChanged(auth, async user => {
   stopAll();
@@ -1190,7 +1190,7 @@ function startParent(user){
     const list = snap.docs.map(x => ({id:x.id, ...x.data()})).sort((a, b) => b.date.localeCompare(a.date));
     const box = $("pList"); box.textContent = "";
     if (!list.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا غياب مسجّل لأبنائك."; box.appendChild(p); return; }
-    list.forEach(a => {
+    clampList(box, "pAbs", list, a => {
       const row = document.createElement("div"); row.className = "row";
       const info = document.createElement("div");
       const b = document.createElement("b"); b.textContent = a.studentName;
@@ -1198,15 +1198,15 @@ function startParent(user){
       info.append(b, sm); row.append(info);
       if (a.justification) info.append(justLine(a));
       else { const jb = document.createElement("button"); jb.className = "small"; jb.textContent = "تبرير الغياب"; jb.onclick = () => openJustify(a, row, jb, true); row.append(jb); }
-      box.appendChild(row);
-    });
+      return row;
+    }, 5, a => !a.justification);
   });
   listen("pR", query(collection(db, "reports"), where("parentEmail", "==", (user.email || "").toLowerCase())), snap => {
     const box = $("pRep"); box.textContent = "";
     parentReports = snap.docs.map(x => ({id:x.id, ...x.data()})); fillPk();
-    const list = snap.docs.map(x => ({id:x.id, ...x.data()})).sort(byDate);
+    const list = sortAnn(snap.docs.map(x => ({id:x.id, ...x.data()})));   // الأحدث أولاً (التاريخ ثم وقت التسجيل)
     if (!list.length) return emptyP(box, "لا توجد ملاحظات أو نتائج.");
-    list.forEach(r => box.appendChild(repRow(r, true, false)));
+    clampList(box, "pRep", list, r => repRow(r, true, false), 5);
   });
 }
 
@@ -1393,6 +1393,32 @@ async function shrink(file){
   if (out.length > 900000) throw new Error("big");
   return out;
 }
+/* طيّ القوائم الطويلة: إخفاء مؤقت للعرض فقط، دون أي حذف أو أرشفة */
+const openLists = new Set();   // القوائم التي فتحها المستخدم تبقى مفتوحة عند التحديث التلقائي
+function clampList(box, key, items, makeRow, limit, keep){
+  const extra = [];
+  items.forEach((item, i) => {
+    const row = makeRow(item);
+    if (i >= limit && !(keep && keep(item))) extra.push(row);
+    box.appendChild(row);
+  });
+  if (!extra.length) return;
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "small"; btn.style.cssText = "display:block;width:100%;margin-top:8px";
+  const paint = () => {
+    const open = openLists.has(key);
+    extra.forEach(r => r.hidden = !open);
+    btn.textContent = open ? "عرض أقل" : "عرض الكل (" + items.length + ")";
+    btn.setAttribute("aria-expanded", String(open));
+  };
+  btn.onclick = () => {
+    if (openLists.has(key)) openLists.delete(key); else openLists.add(key);
+    paint();
+    if (!openLists.has(key)) btn.scrollIntoView({block:"center"});
+  };
+  paint(); box.appendChild(btn);
+}
+
 function annRow(a, withDel){
   const row = document.createElement("div"); row.className = "row";
   const info = document.createElement("div");
@@ -1442,7 +1468,7 @@ function listenAnn(aud){
     const list = sortAnn(snap.docs.map(x => ({id:x.id, ...x.data()}))).filter(a => a.audience === "all" || a.audience === aud);
     const box = $("annList"); box.textContent = "";
     if (!list.length) return emptyP(box, "لا توجد إعلانات.");
-    list.forEach(a => box.appendChild(annRow(a, false)));
+    clampList(box, "ann", list, a => annRow(a, false), 3);
   });
 }
 function renderAdminAnn(){
