@@ -1304,6 +1304,7 @@ function tsRow(r, admin){
   if (admin) {
     const ub = document.createElement("button"); ub.type = "button"; ub.className = "small main";
     ub.textContent = r.status === "sent" ? "استبدال" : "رفع الكشف"; ub.onclick = () => tsaSelect(r); acts.append(ub);
+    if (r.status === "sent") acts.append(tsCancelBtn(r, row));
   }
   row.append(info, acts, view); return row;
 }
@@ -1382,6 +1383,29 @@ $("tsaSend").onclick = async () => {
     await b.commit(); delete tsCache[r.id]; tsaReset();
   } catch (e) { $("tsaMsg").textContent = "تعذّر الإرسال (" + (e.code || e.message) + ")."; tsaState(); }
 };
+
+/* ---- إلغاء كشف مرسل (تنظيف الصور التجريبية أو الخاطئة) بخطوتين ---- */
+function tsCancelBtn(r, row){
+  const btn = document.createElement("button"); btn.type = "button"; btn.className = "small"; btn.textContent = "إلغاء";
+  btn.onclick = () => {
+    const old = row.querySelector(".tsCancelBox"); if (old) { old.remove(); return; }
+    const box = document.createElement("div"); box.className = "tsCancelBox"; box.style.cssText = "width:100%;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px";
+    const p = document.createElement("p"); p.textContent = "ماذا تريد لهذا الكشف؟ لا يُحذف شيء قبل اختيارك."; const msg = document.createElement("small"); msg.className = "err";
+    const mk = (label, fn, main) => { const b = document.createElement("button"); b.type = "button"; b.className = main ? "small main" : "small"; b.textContent = label; b.style.margin = "4px";
+      b.onclick = async () => { box.querySelectorAll("button").forEach(x => x.disabled = true); msg.textContent = "";
+        try { await fn(); box.remove(); if (tsSel && tsSel.id === r.id) tsaReset(); tsOpen.delete(r.id); delete tsCache[r.id]; }
+        catch (e) { msg.textContent = "تعذّر التنفيذ (" + (e.code || e.message) + ")."; box.querySelectorAll("button").forEach(x => x.disabled = false); } };
+      return b; };
+    const wipe = b => [1, 2].forEach(n => b.delete(doc(db, "transcripts", r.id, "pages", String(n))));
+    box.append(p,
+      mk("حذف الصور وإعادة الطلب إلى «قيد الانتظار»", async () => { const b = writeBatch(db); wipe(b);
+        b.update(doc(db, "transcripts", r.id), {status:"pending", kind:null, pageCount:0, sentAt:null, sentBy:null}); await b.commit(); }, true),
+      mk("حذف الطلب نهائياً مع صوره", async () => { const b = writeBatch(db); wipe(b); b.delete(doc(db, "transcripts", r.id)); await b.commit(); }),
+      (() => { const b = document.createElement("button"); b.type = "button"; b.className = "small"; b.style.margin = "4px"; b.textContent = "تراجع"; b.onclick = () => box.remove(); return b; })(), msg);
+    row.append(box);
+  };
+  return btn;
+}
 
 /* ---- 3ب: استخراج صفحة التلميذ من PDF القسم (داخل المتصفح، دون رفع الملف) ---- */
 const PDFJS_BASE = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
