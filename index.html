@@ -473,6 +473,20 @@ button.small{font-size:1rem}
             <h3 id="tsaTarget"></h3>
             <label>نوع النسخة<select id="tsaKind"><option value="">— اختر —</option><option value="official">نسخة رسمية مختومة (صورة الكشف الورقي)</option><option value="copy">نسخة للاطلاع (بدون ختم)</option></select></label>
             <label>صورة الكشف (حتى صفحتين) — اختر من المعرض<input type="file" id="tsaFile" accept="image/*" multiple></label>
+            <label>أو: ملف PDF للقسم (نسخة للاطلاع)<input type="file" id="tsaPdf" accept="application/pdf"></label>
+            <div id="tsaPdfBox" hidden>
+              <p id="tsaPdfInfo"></p>
+              <p id="tsaPdfSearch"></p>
+              <p id="tsaPdfHint"></p>
+              <div class="formbtns">
+                <button type="button" class="small" id="tsaPgPrev">السابقة</button>
+                <input type="number" id="tsaPgNum" min="1" inputmode="numeric" placeholder="رقم الصفحة" style="width:110px">
+                <button type="button" class="small" id="tsaPgNext">التالية</button>
+              </div>
+              <canvas id="tsaCanvas" style="width:100%;border:1px solid var(--line);border-radius:8px;margin-top:8px"></canvas>
+              <div class="formbtns"><button type="button" class="main" id="tsaUsePg">استخدام هذه الصفحة</button><button type="button" id="tsaPdfClear">مسح الصفحات المضافة</button></div>
+              <p><small>تُستخرج الصفحة داخل هاتفك ولا يُرفع ملف القسم. وتُرسل نسخة للاطلاع (بلا ختم).</small></p>
+            </div>
             <div id="tsaPrev"></div>
             <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="tsaOk" style="width:auto"> تأكدت أن الكشف يخص هذا التلميذ وهذا الفصل</label>
             <div class="formbtns"><button class="main" id="tsaSend">إرسال إلى الولي</button><button id="tsaCancel">إلغاء</button></div>
@@ -1368,6 +1382,110 @@ $("tsaSend").onclick = async () => {
     await b.commit(); delete tsCache[r.id]; tsaReset();
   } catch (e) { $("tsaMsg").textContent = "تعذّر الإرسال (" + (e.code || e.message) + ")."; tsaState(); }
 };
+
+/* ---- 3ب: استخراج صفحة التلميذ من PDF القسم (داخل المتصفح، دون رفع الملف) ---- */
+const PDFJS_BASE = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+let tsPdf = null, tsPdfN = 1, tsPdfTexts = [], tsPdfJob = 0, tsPdfTask = null, tsPdfNav = false, tsPdfMode = false;
+function tsLoadPdfJs(){   // تُحمَّل المكتبة عند اختيار ملف PDF فقط
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return new Promise((ok, no) => {
+    const sc = document.createElement("script"); sc.src = PDFJS_BASE + "pdf.min.js";
+    sc.onload = () => { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + "pdf.worker.min.js"; ok(window.pdfjsLib); } catch (e) { no(e); } };
+    sc.onerror = () => no(new Error("load")); document.head.append(sc);
+  });
+}
+const tsNorm = x => (x || "").normalize("NFKC").replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim().toLowerCase();
+function tsNameIn(text, name){   // كل كلمات الاسم في نص الصفحة (حتى لو عُكس ترتيب الحروف)
+  const toks = tsNorm(name).split(" ").filter(w => w.length > 1); if (!toks.length || !text || !text.trim()) return false;
+  const rev = [...text].reverse().join("");
+  return toks.every(w => text.includes(w)) || toks.every(w => rev.includes(w));
+}
+function tsPdfHint(n){
+  const t = tsPdfTexts[n - 1]; if (t === undefined || !t.trim()) return "";
+  return tsNameIn(t, tsSel && tsSel.studentName) ? "✅ اسم التلميذ موجود في هذه الصفحة" : "⚠ لم أجد اسم التلميذ في هذه الصفحة، تأكد بنفسك.";
+}
+async function tsPdfShow(n){
+  if (!tsPdf) return;
+  const doc = tsPdf; n = Math.max(1, Math.min(doc.numPages, Math.round(n) || 1)); tsPdfN = n; $("tsaPgNum").value = n;
+  $("tsaPdfInfo").textContent = "الصفحة " + n + " من " + doc.numPages + " — " + ((tsSel && tsSel.studentName) || ""); $("tsaPdfHint").textContent = tsPdfHint(n);
+  try {
+    if (tsPdfTask) tsPdfTask.cancel();
+    const page = await doc.getPage(n); if (doc !== tsPdf || n !== tsPdfN) return;
+    const v0 = page.getViewport({scale:1}), vp = page.getViewport({scale:Math.min(3, 900 / v0.width)}), cv = $("tsaCanvas");
+    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    tsPdfTask = page.render({canvasContext:cv.getContext("2d"), canvas:cv, viewport:vp, background:"#fff"});
+    await tsPdfTask.promise; page.cleanup();
+  } catch (e) { if (!(e && e.name === "RenderingCancelledException")) $("tsaMsg").textContent = "تعذّر عرض الصفحة."; }
+}
+async function tsPdfSearch(job){
+  const doc = tsPdf, N = Math.min(doc.numPages, 150), name = tsSel && tsSel.studentName, found = [];
+  tsPdfTexts = new Array(doc.numPages);
+  for (let i = 1; i <= N; i++) {
+    if (job !== tsPdfJob) return;
+    try {
+      const page = await doc.getPage(i), tc = await page.getTextContent(); page.cleanup();
+      const parts = tc.items.map(x => x.str || "");
+      tsPdfTexts[i - 1] = tsNorm(parts.join(" ")) + " " + tsNorm(parts.join(""));
+    } catch { tsPdfTexts[i - 1] = ""; }
+    if (tsNameIn(tsPdfTexts[i - 1], name)) { found.push(i); if (found.length === 1 && !tsPdfNav) tsPdfShow(i); }
+    if (i % 3 === 0 || i === N) { if (i < N) $("tsaPdfSearch").textContent = "جارٍ البحث عن الاسم… " + i + "/" + N; await new Promise(r => setTimeout(r)); }
+  }
+  if (job !== tsPdfJob) return;
+  $("tsaPdfSearch").textContent = !found.length ? "لم أجد الاسم تلقائياً (قد يكون الملف ممسوحاً ضوئياً)، اختر الصفحة يدوياً."
+    : found.length === 1 ? "وُجد الاسم في الصفحة " + found[0] + "." : "ظهر الاسم في الصفحات: " + found.join("، ") + " — اختر الصحيحة.";
+  $("tsaPdfHint").textContent = tsPdfHint(tsPdfN);
+}
+$("tsaPdf").onchange = async () => {
+  const f = $("tsaPdf").files[0]; if (!f || !tsSel) return;
+  tsPdfJob++; const job = tsPdfJob; $("tsaMsg").textContent = "جارٍ فتح الملف…";
+  try {
+    const lib = await tsLoadPdfJs(); const buf = await f.arrayBuffer(); if (job !== tsPdfJob) return;
+    if (tsPdf) { try { tsPdf.destroy(); } catch {} }
+    tsPdf = await lib.getDocument({data:buf}).promise; if (job !== tsPdfJob) return;
+  } catch { if (job === tsPdfJob) $("tsaMsg").textContent = "تعذّر فتح الملف أو تحميل أداة PDF. صوّر الصفحة بلقطة شاشة وارفعها كصورة."; return; }
+  $("tsaMsg").textContent = ""; $("tsaPdfSearch").textContent = ""; tsPdfNav = false; tsPdfTexts = [];
+  $("tsaPgNum").max = tsPdf.numPages; $("tsaPdfBox").hidden = false; tsPdfShow(1); tsPdfSearch(job);
+};
+$("tsaPgPrev").onclick = () => { tsPdfNav = true; tsPdfShow(tsPdfN - 1); };
+$("tsaPgNext").onclick = () => { tsPdfNav = true; tsPdfShow(tsPdfN + 1); };
+$("tsaPgNum").onchange = () => { tsPdfNav = true; tsPdfShow(Number($("tsaPgNum").value)); };
+function tsaRepaint(){
+  $("tsaPrev").textContent = "";
+  tsImgs.forEach((d, i) => {
+    const img = document.createElement("img"); img.src = d; img.style.cssText = "width:48%;margin:4px;border:1px solid var(--line);border-radius:8px";
+    const cap = document.createElement("small"); cap.textContent = " صفحة " + (i + 1) + " — " + Math.round(d.length * 0.75 / 1024) + "KB";
+    $("tsaPrev").append(img, cap);
+  });
+}
+$("tsaUsePg").onclick = async () => {
+  if (!tsPdf) return;
+  if (tsPdfMode && tsImgs.length >= 2) { $("tsaMsg").textContent = "الحد الأقصى صفحتان."; return; }
+  $("tsaUsePg").disabled = true; $("tsaMsg").textContent = "جارٍ تجهيز الصفحة…";
+  try {
+    const page = await tsPdf.getPage(tsPdfN), v0 = page.getViewport({scale:1});
+    const vp = page.getViewport({scale:Math.min(4, 1600 / Math.max(v0.width, v0.height))}), cv = document.createElement("canvas");
+    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    await page.render({canvasContext:cv.getContext("2d"), canvas:cv, viewport:vp, background:"#fff"}).promise; page.cleanup();
+    const blob = await new Promise(r => cv.toBlob(r, "image/png")); cv.width = cv.height = 0;
+    const img = await tsShrink(new File([blob], "p.png", {type:"image/png"}));
+    if (!tsPdfMode) tsImgs = [];   // لا نخلط الصور المباشرة بصفحات PDF
+    tsPdfMode = true; tsImgs.push(img); $("tsaFile").value = "";
+    $("tsaKind").value = "copy"; $("tsaKind").disabled = true;   // صفحة بلا ختم = نسخة للاطلاع دائماً
+    tsaRepaint(); $("tsaMsg").textContent = "أُضيفت الصفحة " + tsImgs.length + (tsImgs.length < 2 ? " (يمكنك إضافة صفحة ثانية)." : ".");
+  } catch { $("tsaMsg").textContent = "تعذّر تجهيز الصفحة."; }
+  $("tsaUsePg").disabled = false; tsaState();
+};
+function tsaPdfUnlock(){ tsPdfMode = false; $("tsaKind").disabled = false; }
+$("tsaPdfClear").onclick = () => { if (!tsPdfMode) return; tsImgs = []; tsaRepaint(); $("tsaKind").value = ""; tsaPdfUnlock(); $("tsaMsg").textContent = ""; tsaState(); };
+$("tsaFile").addEventListener("change", () => { if (tsPdfMode) { $("tsaKind").value = ""; tsaPdfUnlock(); tsaState(); } });   // مسار الصور المباشرة يبقى كما هو
+function tsaPdfReset(){
+  tsPdfJob++; if (tsPdfTask) { try { tsPdfTask.cancel(); } catch {} tsPdfTask = null; }
+  if (tsPdf) { try { tsPdf.destroy(); } catch {} tsPdf = null; }
+  tsPdfTexts = []; tsPdfNav = false; $("tsaPdf").value = ""; $("tsaPdfBox").hidden = true;
+  const c = $("tsaCanvas"); c.width = c.height = 0; $("tsaPdfHint").textContent = ""; $("tsaPdfSearch").textContent = ""; tsaPdfUnlock();
+}
+const tsaResetBase = tsaReset; tsaReset = () => { tsaResetBase(); tsaPdfReset(); };
+$("tsaCancel").addEventListener("click", tsaPdfReset);
 
 /* فضاء الولي */
 function startParent(user){
