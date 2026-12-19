@@ -1252,7 +1252,7 @@ $("btnTs").onclick = async () => {
     const c = await getDoc(doc(db, "classes", k.classId));
     await setDoc(doc(db, "transcripts", id), {studentId:k.id, studentName:k.name, classId:k.classId,
       className:String((c.exists() && c.data().name) || "").slice(0, 80), parentEmail:k.parentEmail,
-      year:tsYear(), term, status:"pending", requestedAt:serverTimestamp()});
+      year:tsYear(), term, status:"pending", requestedAt:serverTimestamp(), push:"new"});
   } catch (e) { $("tsMsg").textContent = "تعذّر إرسال الطلب (" + (e.code || e.message) + ")."; }
   tsBusy = false; renderTsBtn();
 };
@@ -1379,7 +1379,7 @@ $("tsaSend").onclick = async () => {
     const b = writeBatch(db);
     [1, 2].forEach(n => { const ref = doc(db, "transcripts", r.id, "pages", String(n));
       if (n <= tsImgs.length) b.set(ref, {n, data:tsImgs[n - 1], createdAt:serverTimestamp()}); else b.delete(ref); });
-    b.update(doc(db, "transcripts", r.id), {status:"sent", kind, pageCount:tsImgs.length, sentAt:serverTimestamp(), sentBy:(auth.currentUser.email || "").toLowerCase()});
+    b.update(doc(db, "transcripts", r.id), {status:"sent", push:"new", kind, pageCount:tsImgs.length, sentAt:serverTimestamp(), sentBy:(auth.currentUser.email || "").toLowerCase()});
     await b.commit(); delete tsCache[r.id]; tsaReset();
   } catch (e) { $("tsaMsg").textContent = "تعذّر الإرسال (" + (e.code || e.message) + ")."; tsaState(); }
 };
