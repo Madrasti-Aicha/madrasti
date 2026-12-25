@@ -525,7 +525,7 @@ const ROLES = {pending:"قيد المراجعة",teacher:"معلم",parent:"ول
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
-let arStudents = [], arClasses = [];
+let arStudents = [], arClasses = [], arTeachers = [];
 let stops = [], classes = [], students = [], teachers = [], editingId = null, editingTeacherId = null;
 let spaceMode = "main";
 let live = {}, absences = [], myClasses = [], tcStudents = [], tcAbs = [], mySubject = "";
@@ -540,7 +540,7 @@ $("btnLogin").onclick = async () => {
 };
 $("btnOut").onclick = async () => { try { await pushUnregister(); } catch {} signOut(auth); };
 
-function stopAll(){ openLists.clear(); stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; arStudents = []; arClasses = []; teachers = []; absences = []; myClasses = []; mySubject = ""; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
+function stopAll(){ openLists.clear(); stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; arStudents = []; arClasses = []; arTeachers = []; teachers = []; absences = []; myClasses = []; mySubject = ""; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
 
 onAuthStateChanged(auth, async user => {
   stopAll();
@@ -557,6 +557,7 @@ onAuthStateChanged(auth, async user => {
       catch (e) { if (role === "pending") throw e; await setDoc(ref, {...base, role:"pending"}); }
       snap = await getDoc(ref);
     }
+    if (snap.data().archived) { alert("هذا الحساب موقوف. راجع إدارة المدرسة."); await signOut(auth); return; }
     let role = snap.data().role;
     if (role === "pending") {
       const r = await roleByEmail(user.email);
@@ -711,7 +712,8 @@ function startAdmin(myUid){
     stReady = true; scheduleSync();
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "teachers"), snap => {
-    teachers = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
+    const all = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
+    teachers = all.filter(x => !x.archived); arTeachers = all.filter(x => x.archived);
     renderTeachers(); thReady = true; scheduleSync();
   }, rulesErr));
 }
@@ -878,6 +880,22 @@ async function unarchive(col, id){
   try { await updateDoc(doc(db, col, id), {archived:false, archivedAt:null}); }
   catch { $("adminErr").textContent = "تعذّرت الاستعادة."; }
 }
+async function dropTokens(field, value){
+  const r = await getDocs(query(collection(db, "fcmTokens"), where(field, "==", value)));
+  for (const x of r.docs) await deleteDoc(x.ref);
+}
+async function setTeacherAccess(email, on){
+  const e = (email || "").toLowerCase(); if (!e) return;
+  const isPar = students.some(s => (s.parentEmail || "").toLowerCase() === e);
+  const all = await getDocs(collection(db, "users"));
+  for (const u of all.docs) {
+    const d = u.data();
+    if ((d.email || "").toLowerCase() !== e || d.role === "admin") continue;
+    if (!on && d.role === "teacher") await updateDoc(u.ref, {role: isPar ? "parent" : "pending"});
+    if (on && (d.role === "pending" || d.role === "parent")) await updateDoc(u.ref, {role:"teacher"});
+  }
+  if (!on) await dropTokens("email", e);
+}
 function renderClasses(){
   const box = $("classList"); box.textContent = "";
   renderArchive(box, "arClassBox", "الأقسام المؤرشفة", arClasses, c => c.name, c => unarchive("classes", c.id));
@@ -1010,6 +1028,10 @@ $("btnCsv").onclick = () => {
 
 /* المعلمون */
 function renderTeachers(){
+  renderArchive($("teacherList"), "arTeacherBox", "المعلمون المؤرشفون", arTeachers, t => t.name, async t => {
+    try { await updateDoc(doc(db, "teachers", t.id), {archived:false, archivedAt:null}); await setTeacherAccess(t.email, true); }
+    catch { $("adminErr").textContent = "تعذّرت استعادة المعلم."; }
+  });
   const q = $("tq").value.trim().toLowerCase();
   const list = teachers.filter(t => !q ||
     (t.name || "").toLowerCase().includes(q) ||
@@ -1033,10 +1055,11 @@ function renderTeachers(){
     const act = document.createElement("div"); act.className = "actions";
     const ed = document.createElement("button"); ed.className = "small"; ed.textContent = "تعديل";
     ed.onclick = () => openTeacherForm(t);
-    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "حذف";
+    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "أرشفة";
     del.onclick = async () => {
-      if (!confirm("حذف المعلم «" + t.name + "»؟")) return;
-      try { await deleteDoc(doc(db, "teachers", t.id)); } catch { $("adminErr").textContent = "تعذّر حذف المعلم."; }
+      if (!confirm("أرشفة المعلم «" + t.name + "»؟ ستُسحب صلاحية المعلم من حسابه فوراً.")) return;
+      try { await setTeacherAccess(t.email, false); await updateDoc(doc(db, "teachers", t.id), {archived:true, archivedAt:serverTimestamp()}); }
+      catch { $("adminErr").textContent = "تعذّرت أرشفة المعلم. أعد المحاولة."; }
     };
     act.append(ed, del); row.append(info, act); box.appendChild(row);
   });
@@ -1075,7 +1098,7 @@ $("btnTSave").onclick = async () => {
   if (!name) { $("tFormErr").textContent = "اكتب اسم المعلم ولقبه."; return; }
   const email = $("tEmail").value.trim().toLowerCase();
   if (email && !/^\S+@\S+\.\S+$/.test(email)) { $("tFormErr").textContent = "البريد الإلكتروني غير صحيح."; return; }
-  if (email && teachers.some(t => t.email === email && t.id !== editingTeacherId)) { $("tFormErr").textContent = "هذا البريد مسجّل لمعلم آخر."; return; }
+  if (email && teachers.some(t => t.email === email && t.id !== editingTeacherId) || (arTeachers.some(t => t.email === email) && (alert("هذا البريد لمعلم مؤرشف. استعده من قائمة «المعلمون المؤرشفون»."), true))) { $("tFormErr").textContent = "هذا البريد مسجّل لمعلم آخر."; return; }
   const classIds = [...$("tClasses").querySelectorAll("input:checked")].map(i => i.value);
   const data = {name, phone:$("tPhone").value.trim(), email, classIds, subject:$("tSubject").value};
   try {
@@ -1180,7 +1203,7 @@ function startTeacher(user){
   getDocs(query(collection(db, "students"), where("parentEmail", "==", (user.email || "").toLowerCase())))
     .then(r => { if (r.docs.some(x => !x.data().archived)) $("spaceTabs").hidden = false; }).catch(() => {});
   listen("tT", query(collection(db, "teachers"), where("email", "==", (user.email || "").toLowerCase())), tsnap => {
-    const t = tsnap.docs[0];
+    const t = tsnap.docs.find(x => !x.data().archived);
     if (!t) { $("tcMsg").textContent = "لم تسجّل الإدارة بريدك كمعلم بعد."; return; }
     const ids = t.data().classIds || [];
     mySubject = t.data().subject || "";
@@ -2444,7 +2467,8 @@ $("bkFile").onchange = async e => {
 function listUsers(myUid) {
   stops.push(onSnapshot(collection(db, "users"), snap => {
     const box = $("users"); box.textContent = "";
-    snap.docs.forEach(d => {
+    renderArchive(box, "arUserBox", "الحسابات المؤرشفة", snap.docs.filter(d => d.data().archived), d => d.data().name || d.data().email, d => unarchive("users", d.id));
+    snap.docs.filter(d => !d.data().archived).forEach(d => {
       const u = d.data(), row = document.createElement("div"); row.className = "row";
       const info = document.createElement("div");
       const b = document.createElement("b"); b.textContent = u.name || u.email;
@@ -2455,11 +2479,12 @@ function listUsers(myUid) {
       sel.disabled = d.id === myUid;
       sel.onchange = () => updateDoc(doc(db, "users", d.id), {role: sel.value});
       const act = document.createElement("div"); act.className = "actions";
-      const del = document.createElement("button"); del.className = "small danger"; del.textContent = "حذف";
+      const del = document.createElement("button"); del.className = "small danger"; del.textContent = "أرشفة";
       del.disabled = d.id === myUid;
       del.onclick = async () => {
-        if (!confirm("حذف حساب «" + (u.name || u.email) + "» من التطبيق؟\nلن يتمكن من رؤية فضائه حتى يدخل من جديد، ولا تُحذف بيانات التلاميذ أو النتائج.")) return;
-        try { await deleteDoc(doc(db, "users", d.id)); } catch { $("adminErr").textContent = "تعذّر حذف الحساب."; }
+        if (!confirm("أرشفة حساب «" + (u.name || u.email) + "»؟\nسيُمنع من الدخول ومن قراءة البيانات حتى تستعيده.")) return;
+        try { await updateDoc(doc(db, "users", d.id), {archived:true, archivedAt:serverTimestamp()}); await dropTokens("uid", d.id); }
+        catch { $("adminErr").textContent = "تعذّرت أرشفة الحساب."; }
       };
       act.append(sel, del);
       row.append(info, act); box.appendChild(row);
