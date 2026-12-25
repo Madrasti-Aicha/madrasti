@@ -525,6 +525,7 @@ const ROLES = {pending:"قيد المراجعة",teacher:"معلم",parent:"ول
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
+let arStudents = [], arClasses = [];
 let stops = [], classes = [], students = [], teachers = [], editingId = null, editingTeacherId = null;
 let spaceMode = "main";
 let live = {}, absences = [], myClasses = [], tcStudents = [], tcAbs = [], mySubject = "";
@@ -539,7 +540,7 @@ $("btnLogin").onclick = async () => {
 };
 $("btnOut").onclick = async () => { try { await pushUnregister(); } catch {} signOut(auth); };
 
-function stopAll(){ openLists.clear(); stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; teachers = []; absences = []; myClasses = []; mySubject = ""; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
+function stopAll(){ openLists.clear(); stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; arStudents = []; arClasses = []; teachers = []; absences = []; myClasses = []; mySubject = ""; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
 
 onAuthStateChanged(auth, async user => {
   stopAll();
@@ -699,11 +700,13 @@ function startAdmin(myUid){
     renderAllReports();
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "classes"), snap => {
-    classes = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byClass);
+    const all = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byClass);
+    classes = all.filter(x => !x.archived); arClasses = all.filter(x => x.archived);
     renderClasses(); fillClassSelects(); renderStudents(); renderTeachers();
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "students"), snap => {
-    students = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
+    const all = snap.docs.map(d => ({id:d.id, ...d.data()})).sort(byName);
+    students = all.filter(x => !x.archived); arStudents = all.filter(x => x.archived);
     renderStudents(); renderClasses(); renderAbsence(); fillKc();
     stReady = true; scheduleSync();
   }, rulesErr));
@@ -858,8 +861,26 @@ function fillClassSelects(){
   if (classes.some(c => c.id === keepC)) sel.value = keepC;
 }
 
+function renderArchive(anchor, id, title, items, label, restore){
+  let d = document.getElementById(id);
+  if (!d) { d = document.createElement("details"); d.id = id; d.style.marginTop = "14px"; anchor.after(d); }
+  d.hidden = !items.length; d.textContent = "";
+  const h = document.createElement("summary"); h.textContent = title + " (" + items.length + ")"; d.appendChild(h);
+  items.forEach(x => {
+    const row = document.createElement("div"); row.className = "row";
+    const b = document.createElement("b"); b.textContent = label(x);
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "small"; btn.textContent = "استعادة";
+    btn.onclick = () => restore(x);
+    row.append(b, btn); d.appendChild(row);
+  });
+}
+async function unarchive(col, id){
+  try { await updateDoc(doc(db, col, id), {archived:false, archivedAt:null}); }
+  catch { $("adminErr").textContent = "تعذّرت الاستعادة."; }
+}
 function renderClasses(){
   const box = $("classList"); box.textContent = "";
+  renderArchive(box, "arClassBox", "الأقسام المؤرشفة", arClasses, c => c.name, c => unarchive("classes", c.id));
   if (!classes.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "لا توجد أقسام بعد. أضف قسماً للبدء."; box.appendChild(p); return; }
   classes.forEach(c => {
     const n = students.filter(s => s.classId === c.id).length;
@@ -876,11 +897,11 @@ function renderClasses(){
         try { await updateDoc(doc(db, "classes", c.id), {name: v.trim()}); } catch { $("adminErr").textContent = "تعذّر تعديل القسم."; }
       }
     };
-    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "حذف";
+    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "أرشفة";
     del.onclick = async () => {
-      if (n) return alert("لا يمكن حذف قسم فيه تلاميذ. انقل التلاميذ أو احذفهم أولاً.");
-      if (!confirm("حذف القسم «" + c.name + "»؟")) return;
-      try { await deleteDoc(doc(db, "classes", c.id)); } catch { $("adminErr").textContent = "تعذّر حذف القسم."; }
+      if (n) return alert("لا يمكن أرشفة قسم فيه تلاميذ. انقل التلاميذ أو أرشفهم أولاً.");
+      if (!confirm("أرشفة القسم «" + c.name + "»؟ يمكنك استعادته لاحقاً.")) return;
+      try { await updateDoc(doc(db, "classes", c.id), {archived:true, archivedAt:serverTimestamp()}); } catch { $("adminErr").textContent = "تعذّرت أرشفة القسم."; }
     };
     act.append(ed, del); row.append(info, act); box.appendChild(row);
   });
@@ -889,12 +910,16 @@ function renderClasses(){
 $("btnAddClass").onclick = async () => {
   const v = $("newClass").value.trim(); if (!v) return;
   if (classes.some(c => c.name === v)) return alert("هذا القسم موجود.");
+  if (arClasses.some(c => c.name === v)) return alert("هذا القسم في الأرشيف. استعده من قائمة «الأقسام المؤرشفة».");
   try { await addDoc(collection(db, "classes"), {name: v, createdAt: serverTimestamp()}); $("newClass").value = ""; $("adminErr").textContent = ""; }
   catch { $("adminErr").textContent = "تعذّرت إضافة القسم. تأكد من قواعد Firestore."; }
 };
 
 /* التلاميذ */
 function renderStudents(){
+  renderArchive($("studentList"), "arStudentBox", "التلاميذ المؤرشفون", arStudents,
+    s => s.name + " — " + ((classes.concat(arClasses).find(c => c.id === s.classId) || {}).name || "بدون قسم"),
+    s => arClasses.some(c => c.id === s.classId) ? alert("استعد قسم هذا التلميذ أولاً من تبويب «الأقسام».") : unarchive("students", s.id));
   $("stAll").textContent = students.length;
   $("stMale").textContent = students.filter(s => s.gender === "ذكر").length;
   $("stFemale").textContent = students.filter(s => s.gender === "أنثى").length;
@@ -920,10 +945,10 @@ function renderStudents(){
     const act = document.createElement("div"); act.className = "actions";
     const ed = document.createElement("button"); ed.className = "small"; ed.textContent = "تعديل";
     ed.onclick = () => openForm(s);
-    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "حذف";
+    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "أرشفة";
     del.onclick = async () => {
-      if (!confirm("حذف ملف التلميذ «" + s.name + "»؟")) return;
-      try { await deleteDoc(doc(db, "students", s.id)); } catch { $("adminErr").textContent = "تعذّر حذف التلميذ."; }
+      if (!confirm("أرشفة ملف التلميذ «" + s.name + "»؟ يمكنك استعادته لاحقاً.")) return;
+      try { await updateDoc(doc(db, "students", s.id), {archived:true, archivedAt:serverTimestamp()}); } catch { $("adminErr").textContent = "تعذّرت أرشفة التلميذ."; }
     };
     act.append(ed, del); row.append(info, act); box.appendChild(row);
   });
@@ -1153,7 +1178,7 @@ function startTeacher(user){
   spaceMode = "teacher";
   [...$("spaceTabs").children].forEach(b => b.classList.toggle("on", b.dataset.sp === "teacher"));
   getDocs(query(collection(db, "students"), where("parentEmail", "==", (user.email || "").toLowerCase())))
-    .then(r => { if (!r.empty) $("spaceTabs").hidden = false; }).catch(() => {});
+    .then(r => { if (r.docs.some(x => !x.data().archived)) $("spaceTabs").hidden = false; }).catch(() => {});
   listen("tT", query(collection(db, "teachers"), where("email", "==", (user.email || "").toLowerCase())), tsnap => {
     const t = tsnap.docs[0];
     if (!t) { $("tcMsg").textContent = "لم تسجّل الإدارة بريدك كمعلم بعد."; return; }
@@ -1162,7 +1187,7 @@ function startTeacher(user){
     myTeacherId = t.id;
     $("teacher").querySelector("h2").textContent = mySubject ? ("فضاء المعلم: " + mySubject) : "فضاء المعلم: تسجيل الغياب";
     listen("tC", collection(db, "classes"), csnap => {
-      myClasses = csnap.docs.map(d => ({id:d.id, ...d.data()})).filter(c => ids.includes(c.id)).sort(byClass);
+      myClasses = csnap.docs.map(d => ({id:d.id, ...d.data()})).filter(c => ids.includes(c.id) && !c.archived).sort(byClass);
       const sel = $("tcClass"), keep = sel.value; sel.textContent = "";
       myClasses.forEach(c => sel.add(new Option(c.name, c.id)));
       if (myClasses.some(c => c.id === keep)) sel.value = keep;
@@ -1176,7 +1201,7 @@ function watchTeacher(){
   const cid = $("tcClass").value, d = $("tcDate").value;
   if (!cid || !d) { tcStudents = []; renderTeacher(); return; }
   listen("tS", query(collection(db, "students"), where("classId", "==", cid)), snap => {
-    tcStudents = snap.docs.map(x => ({id:x.id, ...x.data()})).sort(byName); renderTeacher();
+    tcStudents = snap.docs.map(x => ({id:x.id, ...x.data()})).filter(x => !x.archived).sort(byName); renderTeacher();
   });
   listen("tA", query(collection(db, "attendance"), where("date", "==", d)), snap => {
     tcAbs = snap.docs.map(x => x.data()); renderTeacher();
@@ -1465,7 +1490,7 @@ $("tsaPdf").onchange = async () => {
   try {
     const lib = await tsLoadPdfJs(); const buf = await f.arrayBuffer(); if (job !== tsPdfJob) return;
     if (tsPdf) { try { tsPdf.destroy(); } catch {} }
-    tsPdf = await lib.getDocument({data:buf}).promise; if (job !== tsPdfJob) return;
+    tsPdf = await lib.getDocument({data:buf, isEvalSupported:false}).promise; if (job !== tsPdfJob) return;
   } catch { if (job === tsPdfJob) $("tsaMsg").textContent = "تعذّر فتح الملف أو تحميل أداة PDF. صوّر الصفحة بلقطة شاشة وارفعها كصورة."; return; }
   $("tsaMsg").textContent = ""; $("tsaPdfSearch").textContent = ""; tsPdfNav = false; tsPdfTexts = [];
   $("tsaPgNum").max = tsPdf.numPages; $("tsaPdfBox").hidden = false; tsPdfShow(1); tsPdfSearch(job);
@@ -1517,7 +1542,7 @@ function startParent(user){
   tsKids = []; tsReqs = []; tsCache = {}; tsOpen.clear(); $("tsMsg").textContent = ""; renderTs();
   const tsMail = (user.email || "").toLowerCase();
   listen("tsK", query(collection(db, "students"), where("parentEmail", "==", tsMail)), snap => {
-    tsKids = snap.docs.map(x => ({id:x.id, ...x.data()})); renderTs();
+    tsKids = snap.docs.map(x => ({id:x.id, ...x.data()})).filter(x => !x.archived); renderTs();
   });
   listen("tsR", query(collection(db, "transcripts"), where("parentEmail", "==", tsMail)), snap => {
     tsReqs = snap.docs.map(x => ({id:x.id, ...x.data()})); renderTs();
@@ -1652,8 +1677,8 @@ function handleCsvText(text){
   let rows = parseCsv(text);
   if (rows.length && norm(rows[0][0]).includes("الاسم")) rows = rows.slice(1);
   const ok = [], errs = []; let dup = 0;
-  const seenReg = new Set(students.filter(x => x.regNo).map(x => x.regNo));
-  const seenNC = new Set(students.map(x => norm(x.name) + "|" + x.classId));
+  const seenReg = new Set(students.concat(arStudents).filter(x => x.regNo).map(x => x.regNo));
+  const seenNC = new Set(students.concat(arStudents).map(x => norm(x.name) + "|" + x.classId));
   rows.forEach((r, i) => {
     const line = i + 2;
     const [name = "", g = "", cls = "", birth = "", reg = "", parent = ""] = r.map(x => (x || "").trim());
@@ -1942,7 +1967,7 @@ function showReport(info, term, all){
     '<div style="margin-top:14px;font-weight:700;font-size:1.05rem">المعدل العام: ' + f(total) + ' / ' + base + ' — ' + grade(total / base * 100) + '</div>' +
     '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:26px"><div style="font-size:.85rem;color:#444">حُرّر بتاريخ: ' + today() + '</div>' +
     '<div style="text-align:center;min-width:180px"><div>مدير المؤسسة</div><div style="font-weight:700">' + esc(school.director || "") + '</div>' +
-    (school.stamp ? '<img src="' + school.stamp + '" style="height:100px;max-width:200px;object-fit:contain">' : "") + '</div></div>';
+    (school.stamp ? '<img src="' + esc(school.stamp) + '" style="height:100px;max-width:200px;object-fit:contain">' : "") + '</div></div>';
   const o = document.createElement("div"); o.id = "repOverlay";
   o.style.cssText = "position:fixed;inset:0;background:#e9ecef;z-index:60;overflow:auto;padding:12px";
   o.innerHTML = '<div class="noprint" style="display:flex;gap:8px;margin:0 auto 10px;max-width:760px"><button id="repPng" class="main" style="flex:1 1 100%">حفظ كصورة</button><button id="repPrint" style="flex:1">طباعة / PDF</button><button id="repClose" style="flex:1">إغلاق</button></div>' +
