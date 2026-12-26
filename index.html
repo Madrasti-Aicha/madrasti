@@ -1201,7 +1201,6 @@ function startTeacher(user){
   watchCases(user.uid);
   $("tcCase").hidden = true;
   listenAnn("teachers");
-  watchStreaks();
   spaceMode = "teacher";
   [...$("spaceTabs").children].forEach(b => b.classList.toggle("on", b.dataset.sp === "teacher"));
   getDocs(query(collection(db, "students"), where("parentEmail", "==", (user.email || "").toLowerCase())))
@@ -1215,6 +1214,7 @@ function startTeacher(user){
     $("teacher").querySelector("h2").textContent = mySubject ? ("فضاء المعلم: " + mySubject) : "فضاء المعلم: تسجيل الغياب";
     listen("tC", collection(db, "classes"), csnap => {
       myClasses = csnap.docs.map(d => ({id:d.id, ...d.data()})).filter(c => ids.includes(c.id) && !c.archived).sort(byClass);
+       watchStreaks();
       const sel = $("tcClass"), keep = sel.value; sel.textContent = "";
       myClasses.forEach(c => sel.add(new Option(c.name, c.id)));
       if (myClasses.some(c => c.id === keep)) sel.value = keep;
@@ -1230,7 +1230,7 @@ function watchTeacher(){
   listen("tS", query(collection(db, "students"), where("classId", "==", cid)), snap => {
     tcStudents = snap.docs.map(x => ({id:x.id, ...x.data()})).filter(x => !x.archived).sort(byName); renderTeacher();
   });
-  listen("tA", query(collection(db, "attendance"), where("date", "==", d)), snap => {
+  listen("tA", query(collection(db, "attendance"), where("classId", "==", cid), where("date", "==", d)), snap => {
     tcAbs = snap.docs.map(x => x.data()); renderTeacher();
   });
 }
@@ -1629,7 +1629,7 @@ function openReport(s){
   $("rpSubject").disabled = !!mySubject; if (mySubject) { $("rpSubject").value = mySubject; toggleOther(); }
   $("rpErr").textContent = ""; $("rpGradeBox").hidden = false; $("rpForm").hidden = false;
   $("rpForm").scrollIntoView({behavior:"smooth", block:"start"});
-  listen("rpS", query(collection(db, "reports"), where("studentId", "==", s.id)), snap => {
+  listen("rpS", query(collection(db, "reports"), where("studentId", "==", s.id), where("classId", "==", s.classId)), snap => {
     const box = $("rpHist"); box.textContent = "";
     const list = sortAnn(snap.docs.map(x => ({id:x.id, ...x.data()})).filter(notArch));
     if (!list.length) return emptyP(box, "لا توجد سجلات لهذا التلميذ بعد.");
@@ -2343,7 +2343,10 @@ function renderWarn(){
   }
 }
 function watchStreaks(){
-  listen("absR", query(collection(db, "attendance"), where("date", ">=", isoOf(dnum(today()) - 75))), snap => { recentAbs = snap.docs.map(x => x.data()); renderWarn(); if (curRole === "admin") renderDash(); });
+  const from = isoOf(dnum(today()) - 75), teach = curRole === "teacher";
+  const ids = teach ? myClasses.map(c => c.id).slice(0, 30) : [];
+  if (teach && !ids.length) return;
+  listen("absR", query(collection(db, "attendance"), teach ? where("classId", "in", ids) : where("date", ">=", from)), snap => { recentAbs = snap.docs.map(x => x.data()).filter(a => a.date >= from); renderWarn(); if (curRole === "admin") renderDash(); });
   listen("notices", query(collection(db, "reports"), where("notice", "==", true)), snap => { noticeKeys = new Set(snap.docs.map(x => x.data().noticeKey)); renderWarn(); });
 }
 $("wnClass").onchange = renderWarn; $("wnMode").onchange = renderWarn;
@@ -2373,18 +2376,18 @@ async function syncEmailRoles(){
   students.forEach(st => { const e = (st.parentEmail || "").toLowerCase(); if (e) par.add(e); });
   teachers.forEach(t => { const e = (t.email || "").toLowerCase(); if (e) tea.add(e); });
   par.forEach(e => { want[e] = {role:"parent", also:false}; });
-  tea.forEach(e => { want[e] = {role:"teacher", also:par.has(e)}; });
+  tea.forEach(e => { want[e] = {role:"teacher", also:par.has(e), classIds:[...new Set(teachers.filter(t => (t.email || "").toLowerCase() === e).flatMap(t => t.classIds || []))].sort()}; });
   const ops = [];
   Object.keys(want).forEach(e => {
     const m = emailRolesMap[e], w = want[e];
-    if (!m || m.role !== w.role || !!m.alsoParent !== w.also) ops.push({set:e, role:w.role, also:w.also});
+    if (!m || m.role !== w.role || !!m.alsoParent !== w.also || String(m.classIds || "") !== String(w.classIds || "")) ops.push({set:e, role:w.role, also:w.also, classIds:w.classIds});
   });
   Object.keys(emailRolesMap).forEach(e => { if (!want[e]) ops.push({del:e}); });
   if (!ops.length) return;
   try {
     for (let i = 0; i < ops.length; i += 400) {
       const bt = writeBatch(db);
-      ops.slice(i, i + 400).forEach(o => o.del ? bt.delete(doc(db, "emailRoles", o.del)) : bt.set(doc(db, "emailRoles", o.set), {role:o.role, alsoParent:o.also}));
+      ops.slice(i, i + 400).forEach(o => o.del ? bt.delete(doc(db, "emailRoles", o.del)) : bt.set(doc(db, "emailRoles", o.set), o.classIds ? {role:o.role, alsoParent:o.also, classIds:o.classIds} : {role:o.role, alsoParent:o.also}));
       await bt.commit();
     }
   } catch { $("adminErr").textContent = "تعذّر تحديث الصفات التلقائية. تأكد من قواعد Firestore (مجموعة emailRoles)."; }
