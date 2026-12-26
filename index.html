@@ -542,7 +542,7 @@ $("btnLogin").onclick = async () => {
 };
 $("btnOut").onclick = async () => { try { await pushUnregister(); } catch {} signOut(auth); };
 
-function stopAll(){ openLists.clear(); stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; arStudents = []; arClasses = []; arTeachers = []; teachers = []; absences = []; myClasses = []; mySubject = ""; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
+function stopAll(){ openLists.clear(); $("adminErr").textContent = ""; stops.forEach(f => f()); Object.values(live).forEach(f => f()); stops = []; live = {}; classes = []; students = []; arStudents = []; arClasses = []; arTeachers = []; teachers = []; absences = []; myClasses = []; mySubject = ""; tcStudents = []; tcAbs = []; allReports = []; rpStudent = null; allAnn = []; recentAbs = []; noticeKeys = new Set(); emailRolesMap = {}; stReady = thReady = emReady = false; $("spaceTabs").hidden = true; }
 
 onAuthStateChanged(auth, async user => {
   stopAll();
@@ -681,7 +681,7 @@ const byName = (a, b) => (a.name || "").localeCompare(b.name || "", "ar");
 const LEVELS = ["التحضيري","الاولي","الثانيه","الثالثه","الرابعه","الخامسه"];
 const levelRank = n => { const t = norm(n); const i = LEVELS.findIndex(l => t.includes(l)); return i < 0 ? 99 : i; };
 const byClass = (a, b) => levelRank(a.name) - levelRank(b.name) || (a.name || "").localeCompare(b.name || "", "ar");
-const rulesErr = () => { $("adminErr").textContent = "تعذّرت قراءة البيانات. أضف قواعد students وclasses وteachers في Firestore ثم أعد تحميل الصفحة."; };
+const rulesErr = e => { if (!auth.currentUser) return; console.error(e); $("adminErr").textContent = "تعذّرت قراءة بعض البيانات (" + ((e && e.code) || "خطأ") + "). أعد تحميل الصفحة."; };
 
 function startAdmin(myUid){
   listUsers(myUid);
