@@ -525,7 +525,9 @@ const ROLES = {pending:"قيد المراجعة",teacher:"معلم",parent:"ول
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
-let arStudents = [], arClasses = [], arTeachers = [];
+let arStudents = [], arClasses = [], arTeachers = [], arReports = [], arAnn = [];
+const notArch = x => !x.archived;
+const archiveRec = (col, id) => updateDoc(doc(db, col, id), {archived:true, archivedAt:serverTimestamp(), push:"sent"});
 let stops = [], classes = [], students = [], teachers = [], editingId = null, editingTeacherId = null;
 let spaceMode = "main";
 let live = {}, absences = [], myClasses = [], tcStudents = [], tcAbs = [], mySubject = "";
@@ -693,11 +695,13 @@ function startAdmin(myUid){
   watchConfirms();
   watchCases();
   stops.push(onSnapshot(collection(db, "announcements"), snap => {
-    allAnn = snap.docs.map(x => ({id:x.id, ...x.data()}));
+    const all = snap.docs.map(x => ({id:x.id, ...x.data()}));
+    allAnn = all.filter(notArch); arAnn = all.filter(x => x.archived);
     renderAdminAnn();
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "reports"), snap => {
-    allReports = snap.docs.map(x => ({id:x.id, ...x.data()}));
+    const all = snap.docs.map(x => ({id:x.id, ...x.data()}));
+    allReports = all.filter(notArch); arReports = all.filter(x => x.archived);
     renderAllReports();
   }, rulesErr));
   stops.push(onSnapshot(collection(db, "classes"), snap => {
@@ -813,7 +817,7 @@ async function loadIncLog(){
   let snap;
   try { snap = await getDocs(query(collection(db, "reports"), where("special", "==", true))); }
   catch { box.textContent = "تعذّر تحميل السجل."; return; }
-  const rows = snap.docs.map(d => ({id:d.id, ...d.data()})).sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+  const rows = snap.docs.map(d => ({id:d.id, ...d.data()})).filter(notArch).sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
   box.textContent = "";
   if (!rows.length) { box.textContent = "لا يوجد شيء مسجّل بعد."; return; }
   clampList(box, "incLog", rows, r => {
@@ -823,8 +827,8 @@ async function loadIncLog(){
     sm.style.display = "block"; sm.textContent = (r.date || "") + " " + (r.time || "") + " · " + (r.className || "");
     const tx = document.createElement("small"); tx.style.display = "block"; tx.textContent = r.text || "";
     info.append(b, sm, tx);
-    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "حذف";
-    del.onclick = async () => { if (!confirm("حذف هذا السجل؟")) return; try { await deleteDoc(doc(db, "reports", r.id)); loadIncLog(); } catch { alert("تعذّر الحذف."); } };
+    const del = document.createElement("button"); del.className = "small danger"; del.textContent = "أرشفة";
+    del.onclick = async () => { if (!confirm("أرشفة هذا السجل؟")) return; try { await archiveRec("reports", r.id); loadIncLog(); } catch { alert("تعذّرت الأرشفة."); } };
     row.append(info, del); return row;
   }, 5);
 }
@@ -1589,8 +1593,8 @@ function startParent(user){
   });
   listen("pR", query(collection(db, "reports"), where("parentEmail", "==", (user.email || "").toLowerCase())), snap => {
     const box = $("pRep"); box.textContent = "";
-    parentReports = snap.docs.map(x => ({id:x.id, ...x.data()})); fillPk();
-    const list = sortAnn(snap.docs.map(x => ({id:x.id, ...x.data()})));   // الأحدث أولاً (التاريخ ثم وقت التسجيل)
+    parentReports = snap.docs.map(x => ({id:x.id, ...x.data()})).filter(notArch); fillPk();
+    const list = sortAnn(parentReports.slice());   // الأحدث أولاً (التاريخ ثم وقت التسجيل)
     if (!list.length) return emptyP(box, "لا توجد ملاحظات أو نتائج.");
     clampList(box, "pRep", list, r => repRow(r, true, false), 5);
   });
@@ -1610,8 +1614,8 @@ function repRow(r, withName, onDel){
   const sm = document.createElement("small"); sm.textContent = t[1] + (r.date ? " | " + r.date : "");
   info.append(b, sm); row.append(info);
   if (onDel) {
-    const d = document.createElement("button"); d.className = "small danger"; d.textContent = "حذف";
-    d.onclick = async () => { if (confirm("حذف هذا السجل؟")) { try { await deleteDoc(doc(db, "reports", r.id)); } catch { $("rpErr").textContent = "تعذّر الحذف."; $("adminErr").textContent = "تعذّر الحذف."; } } };
+    const d = document.createElement("button"); d.className = "small danger"; d.textContent = "أرشفة";
+    d.onclick = async () => { if (confirm("أرشفة هذا السجل؟")) { try { await archiveRec("reports", r.id); } catch { $("rpErr").textContent = "تعذّرت الأرشفة."; $("adminErr").textContent = "تعذّرت الأرشفة."; } } };
     row.append(d);
   }
   return row;
@@ -1627,7 +1631,7 @@ function openReport(s){
   $("rpForm").scrollIntoView({behavior:"smooth", block:"start"});
   listen("rpS", query(collection(db, "reports"), where("studentId", "==", s.id)), snap => {
     const box = $("rpHist"); box.textContent = "";
-    const list = sortAnn(snap.docs.map(x => ({id:x.id, ...x.data()})));
+    const list = sortAnn(snap.docs.map(x => ({id:x.id, ...x.data()})).filter(notArch));
     if (!list.length) return emptyP(box, "لا توجد سجلات لهذا التلميذ بعد.");
     clampList(box, "rp_" + s.id, list, r => repRow(r, false, true), 5);
   });
@@ -1661,6 +1665,7 @@ $("btnRpSave").onclick = async () => {
 
 function renderAllReports(){
   const cf = $("rpClass").value, box = $("rpAll"); box.textContent = "";
+  renderArchive(box, "arRepBox", "السجلات المؤرشفة", arReports, r => (r.studentName || "") + " — " + repText(r).join(" · ") + " " + (r.date || ""), r => unarchive("reports", r.id));
   const list = sortAnn(allReports.filter(r => !cf || r.classId === cf));
   $("rpCount").textContent = list.length + " سجل";
   if (!list.length) return emptyP(box, "لا توجد سجلات.");
@@ -1833,16 +1838,10 @@ function annRow(a, withDel){
   }
   row.append(info);
   if (withDel) {
-    const d = document.createElement("button"); d.className = "small danger"; d.textContent = "حذف";
+    const d = document.createElement("button"); d.className = "small danger"; d.textContent = "أرشفة";
     d.onclick = async () => {
-      if (!confirm("حذف هذا الإعلان؟")) return;
-      try {
-        const b = writeBatch(db);
-        const im = await getDocs(collection(db, "announcements", a.id, "images"));
-        im.docs.forEach(x => b.delete(x.ref));
-        b.delete(doc(db, "announcements", a.id));
-        await b.commit();
-      } catch { $("annErr").textContent = "تعذّر الحذف."; }
+      if (!confirm("أرشفة هذا الإعلان؟")) return;
+      try { await archiveRec("announcements", a.id); } catch { $("annErr").textContent = "تعذّرت الأرشفة."; }
     };
     row.append(d);
   }
@@ -1851,13 +1850,14 @@ function annRow(a, withDel){
 const sortAnn = l => l.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0)));
 function listenAnn(aud){
   listen("ann", collection(db, "announcements"), snap => {
-    const list = sortAnn(snap.docs.map(x => ({id:x.id, ...x.data()}))).filter(a => a.audience === "all" || a.audience === aud);
+    const list = sortAnn(snap.docs.map(x => ({id:x.id, ...x.data()})).filter(notArch)).filter(a => a.audience === "all" || a.audience === aud);
     const box = $("annList"); box.textContent = "";
     if (!list.length) return emptyP(box, "لا توجد إعلانات.");
     clampList(box, "ann", list, a => annRow(a, false), 3);
   });
 }
 function renderAdminAnn(){
+  renderArchive($("annAll"), "arAnnBox", "الإعلانات المؤرشفة", arAnn, a => (a.title || "") + " " + (a.date || ""), a => unarchive("announcements", a.id));
   const box = $("annAll"); box.textContent = "";
   const l = sortAnn(allAnn.slice());
   if (!l.length) return emptyP(box, "لا توجد إعلانات.");
