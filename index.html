@@ -1365,7 +1365,7 @@ function tsRow(r, admin){
 let tsAll = [], tsSel = null, tsImgs = [], tsSyncing = false;
 const tsSec = (r, f) => (r[f] && r[f].seconds) || Date.now() / 1000;
 function renderTsAdmin(){
-  const pend = tsAll.filter(r => r.status !== "sent").sort((a, b) => tsSec(a, "requestedAt") - tsSec(b, "requestedAt"));
+  const pend = tsAll.filter(r => r.status !== "sent").sort((a, b) => tsSec(b, "requestedAt") - tsSec(a, "requestedAt"));
   const sent = tsAll.filter(r => r.status === "sent").sort((a, b) => tsSec(b, "sentAt") - tsSec(a, "sentAt"));
   $("tsaInfo").textContent = pend.length ? "طلبات بانتظار الإرسال: " + pend.length : "لا توجد طلبات بانتظار الإرسال.";
   const box = $("tsaList"); box.textContent = "";
