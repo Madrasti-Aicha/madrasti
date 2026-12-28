@@ -508,6 +508,7 @@ button.small{font-size:1rem}
 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {initializeAppCheck,ReCaptchaEnterpriseProvider} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp,query,where,getDocs,writeBatch,Timestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
@@ -522,7 +523,12 @@ const firebaseConfig = {
 const OWNER = "sontac365roz@gmail.com";
 const ROLES = {pending:"قيد المراجعة",teacher:"معلم",parent:"ولي",admin:"إدارة"};
 
-const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
+const app = initializeApp(firebaseConfig);
+// App Check: يجب أن يسبق Auth و Firestore. مفتاح الموقع عام وليس سرًا
+try {
+  initializeAppCheck(app, {provider: new ReCaptchaEnterpriseProvider("6Ld-jlIuAAAAADHlTvqPP_R-coH1D-dl3-_zc1tK"), isTokenAutoRefreshEnabled: true});
+} catch (e) { console.error("App Check:", e); }
+const auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
 let arStudents = [], arClasses = [], arTeachers = [], arReports = [], arAnn = [];
