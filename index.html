@@ -508,7 +508,7 @@ button.small{font-size:1rem}
 
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {initializeAppCheck,ReCaptchaEnterpriseProvider,getToken as getAppCheckToken} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check.js";
+import {initializeAppCheck,ReCaptchaEnterpriseProvider} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,deleteDoc,collection,onSnapshot,serverTimestamp,query,where,getDocs,writeBatch,Timestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
@@ -529,12 +529,21 @@ let appCheck = null;
 try {
   appCheck = initializeAppCheck(app, {provider: new ReCaptchaEnterpriseProvider("6Ld-jlIuAAAAADHlTvqPP_R-coH1D-dl3-_zc1tK"), isTokenAutoRefreshEnabled: true});
 } catch (e) { console.error("App Check:", e); }
-// فحص يدوي: افتح الرابط منتهيًا بـ ?appcheck (لا يعرض الرمز نفسه)
-if (location.search.includes("appcheck")) {
-  if (!appCheck) alert("App Check: فشلت التهيئة");
-  else getAppCheckToken(appCheck).then(r => alert("App Check: نجح ✅ (" + r.token.length + ")"))
-    .catch(e => alert("App Check: فشل ❌\n" + (e.code || "") + "\n" + e.message));
-}
+// فحص يدوي: افتح الرابط منتهيًا بـ ?appcheck (يعرض سبب الرفض، لا الرموز)
+if (location.search.includes("appcheck")) (async () => {
+  try {
+    for (let i = 0; i < 60 && !window.grecaptcha?.enterprise; i++) await new Promise(r => setTimeout(r, 250));
+    if (!window.grecaptcha?.enterprise) return alert("App Check: لم يُحمَّل reCAPTCHA (ربما محجوب)");
+    await new Promise(r => grecaptcha.enterprise.ready(r));
+    const t = await grecaptcha.enterprise.execute("6Ld-jlIuAAAAADHlTvqPP_R-coH1D-dl3-_zc1tK", {action:"fire_app_check"});
+    const c = firebaseConfig;
+    const r = await fetch("https://content-firebaseappcheck.googleapis.com/v1/projects/" + c.projectId + "/apps/" + c.appId + ":exchangeRecaptchaEnterpriseToken?key=" + c.apiKey,
+      {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({recaptcha_enterprise_token:t})});
+    if (r.ok) return alert("App Check: نجح ✅");
+    const j = await r.json().catch(() => ({}));
+    alert("App Check: فشل ❌ " + r.status + " " + (j.error?.status || "") + "\n" + (j.error?.message || ""));
+  } catch (e) { alert("App Check: خطأ reCAPTCHA ❌\n" + (e?.message || e)); }
+})();
 const auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
