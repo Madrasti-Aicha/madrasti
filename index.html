@@ -529,30 +529,6 @@ let appCheck = null;
 try {
   appCheck = initializeAppCheck(app, {provider: new ReCaptchaEnterpriseProvider("6Lc2NVMuAAAAAHb-mV5sedHtpM0K-1XPdZgM8q9l"), isTokenAutoRefreshEnabled: true});
 } catch (e) { console.error("App Check:", e); }
-// فحص يدوي: افتح الرابط منتهيًا بـ ?appcheck (يعرض سبب الرفض، لا الرموز)
-if (location.search.includes("appcheck")) (async () => {
-  let step = "تحميل", cb = "";
-  try {
-    for (let i = 0; i < 60 && !window.grecaptcha?.enterprise; i++) await new Promise(r => setTimeout(r, 250));
-    if (!window.grecaptcha?.enterprise) return alert("App Check: لم يُحمَّل reCAPTCHA (ربما محجوب)");
-    await new Promise(r => grecaptcha.enterprise.ready(r));
-    step = "render";
-    const box = document.body.appendChild(document.createElement("div"));
-    const wid = grecaptcha.enterprise.render(box, {sitekey:"6Lc2NVMuAAAAAHb-mV5sedHtpM0K-1XPdZgM8q9l", size:"invisible", "error-callback": () => { cb = "نعم"; }});
-    step = "execute";
-    const t = await grecaptcha.enterprise.execute(wid, {action:"fire_app_check"});
-    step = "exchange";
-    const c = firebaseConfig;
-    const r = await fetch("https://content-firebaseappcheck.googleapis.com/v1/projects/" + c.projectId + "/apps/" + c.appId + ":exchangeRecaptchaEnterpriseToken?key=" + c.apiKey,
-      {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({recaptcha_enterprise_token:t})});
-    if (r.ok) return alert("App Check: نجح ✅");
-    const j = await r.json().catch(() => ({}));
-    alert("App Check: فشل ❌ " + r.status + " " + (j.error?.status || "") + "\n" + (j.error?.message || ""));
-  } catch (e) {
-    alert("App Check: خطأ ❌\nالمرحلة: " + step + "\nالاسم: " + (e?.name || "-") + "\nالرمز: " + (e?.code || "-") +
-      "\nالنص: " + (e?.message || String(e)) + "\nerror-callback: " + (cb || "لا") + "\nالموقع: " + location.hostname);
-  }
-})();
 const auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id);
 const show = id => ["loading","login","app"].forEach(s => $(s).hidden = s !== id);
