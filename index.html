@@ -527,7 +527,7 @@ const app = initializeApp(firebaseConfig);
 // App Check: يجب أن يسبق Auth و Firestore. مفتاح الموقع عام وليس سرًا
 let appCheck = null;
 try {
-  appCheck = initializeAppCheck(app, {provider: new ReCaptchaEnterpriseProvider("6Lc2NVMuAAAAAHb-mV5sedHtpMOK-1XPdZgM8q9I"), isTokenAutoRefreshEnabled: true});
+  appCheck = initializeAppCheck(app, {provider: new ReCaptchaEnterpriseProvider("6Lc2NVMuAAAAAHb-mV5sedHtpM0K-1XPdZgM8q9l"), isTokenAutoRefreshEnabled: true});
 } catch (e) { console.error("App Check:", e); }
 // فحص يدوي: افتح الرابط منتهيًا بـ ?appcheck (يعرض سبب الرفض، لا الرموز)
 if (location.search.includes("appcheck")) (async () => {
@@ -538,7 +538,7 @@ if (location.search.includes("appcheck")) (async () => {
     await new Promise(r => grecaptcha.enterprise.ready(r));
     step = "render";
     const box = document.body.appendChild(document.createElement("div"));
-    const wid = grecaptcha.enterprise.render(box, {sitekey:"6Lc2NVMuAAAAAHb-mV5sedHtpMOK-1XPdZgM8q9I", size:"invisible", "error-callback": () => { cb = "نعم"; }});
+    const wid = grecaptcha.enterprise.render(box, {sitekey:"6Lc2NVMuAAAAAHb-mV5sedHtpM0K-1XPdZgM8q9l", size:"invisible", "error-callback": () => { cb = "نعم"; }});
     step = "execute";
     const t = await grecaptcha.enterprise.execute(wid, {action:"fire_app_check"});
     step = "exchange";
