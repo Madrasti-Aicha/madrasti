@@ -2384,22 +2384,23 @@ async function syncEmailRoles(){
   teachers.forEach(t => { const e = (t.email || "").toLowerCase(); if (e) tea.add(e); });
   par.forEach(e => { want[e] = {role:"parent", also:false}; });
   tea.forEach(e => { want[e] = {role:"teacher", also:par.has(e), classIds:[...new Set(teachers.filter(t => (t.email || "").toLowerCase() === e).flatMap(t => t.classIds || []))].sort()}; });
+    tea.forEach(e => { want[e].subject = teachers.filter(t => (t.email || "").toLowerCase() === e).map(t => t.subject || "").find(s => s) || ""; });
   const ops = [];
   Object.keys(want).forEach(e => {
     const m = emailRolesMap[e], w = want[e];
-    if (!m || m.role !== w.role || !!m.alsoParent !== w.also || String(m.classIds || "") !== String(w.classIds || "")) ops.push({set:e, role:w.role, also:w.also, classIds:w.classIds});
+    if (!m || m.role !== w.role || !!m.alsoParent !== w.also || String(m.classIds || "") !== String(w.classIds || "") || m.subject !== w.subject)
+      ops.push({set:e, role:w.role, also:w.also, classIds:w.classIds, subject:w.subject});
   });
   Object.keys(emailRolesMap).forEach(e => { if (!want[e]) ops.push({del:e}); });
   if (!ops.length) return;
   try {
     for (let i = 0; i < ops.length; i += 400) {
       const bt = writeBatch(db);
-      ops.slice(i, i + 400).forEach(o => o.del ? bt.delete(doc(db, "emailRoles", o.del)) : bt.set(doc(db, "emailRoles", o.set), o.classIds ? {role:o.role, alsoParent:o.also, classIds:o.classIds} : {role:o.role, alsoParent:o.also}));
+      ops.slice(i, i + 400).forEach(o => o.del ? bt.delete(doc(db, "emailRoles", o.del)) : bt.set(doc(db, "emailRoles", o.set), o.classIds ? {role:o.role, alsoParent:o.also, classIds:o.classIds, subject:o.subject} : {role:o.role, alsoParent:o.also}));
       await bt.commit();
     }
   } catch { $("adminErr").textContent = "تعذّر تحديث الصفات التلقائية. تأكد من قواعد Firestore (مجموعة emailRoles)."; }
 }
-
 /* النسخة الاحتياطية */
 const BK_COLS = ["users","classes","students","teachers","attendance","reports","cases","announcements","settings"];
 function ser(v){
